@@ -10,7 +10,15 @@ import kotlin.math.sin
 /** Short game sounds, synthesised at start-up so the app needs no audio files. */
 class Sounds {
     private val rate = 22_050
-    private val thudTrack = make(synth(0.09f) { t -> (sin(2 * PI * 95 * t) * exp(-t / 0.022)).toFloat() })
+    private val noise = java.util.Random(1)
+
+    // A wooden knock: a short click for the attack, then a body at 210 Hz and 140 Hz.
+    // (Below about 120 Hz small TV speakers play almost nothing, so no deep bass here.)
+    private val thudTrack = make(synth(0.13f) { t ->
+        val body = sin(2 * PI * 210 * t) * exp(-t / 0.035) + 0.6 * sin(2 * PI * 140 * t) * exp(-t / 0.05)
+        val click = if (t < 0.006) (noise.nextDouble() * 2 - 1) * (1 - t / 0.006) * 0.7 else 0.0
+        (body * 0.7 + click).toFloat()
+    })
     private val plopTrack = make(synth(0.32f) { t ->
         val f = 620 - 1500 * t   // falling pitch
         (sin(2 * PI * f * t) * exp(-t / 0.12)).toFloat() * 0.8f

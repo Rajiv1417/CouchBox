@@ -15,6 +15,8 @@ import app.couchbox.core.TvServer
 import app.couchbox.core.maze.Levels
 import app.couchbox.core.maze.MazeGame
 import app.couchbox.updater.UpdateManager
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.sin
@@ -55,6 +57,8 @@ class GameView(
     private var lastFrameNs = 0L
     private var fps = 60f
     private var clock = 0f
+    private var lastUpdatePhase: UpdateManager.Phase? = null
+    private val clockFormat = SimpleDateFormat("h:mm a", Locale.ENGLISH)
 
     // Marble Maze colours
     private val wood = Color.parseColor("#C99A5E")
@@ -120,7 +124,8 @@ class GameView(
             label(canvas, server.roomCode.toString(), 60f, 235f, 72f, accent, b = true)
             label(canvas, "TV address  $address", 60f, 285f, 30f, ink)
             if (players.isEmpty()) {
-                label(canvas, "On the phone: open CouchBox, tap Find TV, type the room code.", 60f, 335f, 28f, quiet)
+                label(canvas, "On the phone, open CouchBox:", 60f, 340f, 24f, quiet)
+                label(canvas, "it finds this TV; type the room code once.", 60f, 372f, 24f, quiet)
             }
         }
 
@@ -157,8 +162,15 @@ class GameView(
             label(canvas, "${p.name.take(16)}   $ping", lx + 40f, ly, 28f, ink)
         }
 
+        // When a new build turns up, put the remote's focus on the update button.
+        val phase = updates.phase
+        if (phase == UpdateManager.Phase.AVAILABLE && lastUpdatePhase != UpdateManager.Phase.AVAILABLE) {
+            controller.lobbyFocus = GameController.Focus.UPDATE
+        }
+        lastUpdatePhase = phase
+
         drawGameCard(canvas, players)
-        drawUpdate(canvas)
+        drawUpdateButton(canvas)
         if (server.debugVisible) drawDebug(canvas, players)
     }
 
@@ -179,11 +191,64 @@ class GameView(
         canvas.drawCircle(left + 66f, top + 72f, 18f, fill)
         label(canvas, "Marble Maze", left + 180f, top + 70f, 40f, ink, b = true)
         label(canvas, "${Levels.all.size} levels  ·  tilt the board, dodge the holes", left + 180f, top + 112f, 24f, quiet)
+        val focused = controller.lobbyFocus == GameController.Focus.GAME
         if (players.isEmpty()) {
             label(canvas, "Connect a phone to play", left + 180f, top + 158f, 26f, quiet)
         } else {
-            label(canvas, "Press A on your phone to play", left + 180f, top + 158f, 26f, accent, b = true)
+            val hint = if (focused) "Press A on the phone or OK on the remote" else "Press A on your phone to play"
+            label(canvas, hint, left + 180f, top + 158f, 26f, accent, b = true)
         }
+        if (focused) focusRing(canvas, left, top, left + 660f, top + 190f, 22f)
+    }
+
+    private fun focusRing(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 5f
+        fill.color = Color.WHITE
+        canvas.drawRoundRect(l - 7f, t - 7f, r + 7f, b + 7f, radius + 7f, radius + 7f, fill)
+        fill.style = Paint.Style.FILL
+    }
+
+    /**
+     * The update button under the game card. Arrow keys on the remote move focus here;
+     * OK checks for updates, installs a ready one, or opens the install permission.
+     */
+    private fun drawUpdateButton(canvas: Canvas) {
+        val left = 640f
+        val right = 1300f
+        val top = 258f
+        val bottom = 330f
+        val cur = updates.currentBuild
+        val latest = updates.latestBuild
+        val checked = if (updates.lastCheckMs > 0) "checked ${clockFormat.format(Date(updates.lastCheckMs))}" else "not checked yet"
+        val (title, primary, status) = when (updates.phase) {
+            UpdateManager.Phase.IDLE, UpdateManager.Phase.CHECKING ->
+                Triple("Checking for updates...", false, "Build $cur")
+            UpdateManager.Phase.UP_TO_DATE ->
+                Triple("Check for updates", false, "Build $cur  ·  up to date  ·  $checked")
+            UpdateManager.Phase.AVAILABLE ->
+                Triple("Install update: build $latest", true, "Build $cur now  ·  build $latest is ready  ·  press OK")
+            UpdateManager.Phase.NEEDS_PERMISSION ->
+                Triple("Allow CouchBox to install updates", true, "Press OK, switch it on, then press Back to return")
+            UpdateManager.Phase.DOWNLOADING ->
+                Triple("Downloading... ${updates.progress}%", false, "Build $cur")
+            UpdateManager.Phase.INSTALLING ->
+                Triple("Installing...", false, "Confirm on the screen that opens")
+            UpdateManager.Phase.ERROR ->
+                Triple(if (latest > cur) "Retry update" else "Check for updates", true, (updates.message ?: "Update error").take(70))
+        }
+        fill.color = if (primary) accent else Color.parseColor("#232733")
+        fill.alpha = 255
+        canvas.drawRoundRect(left, top, right, bottom, 36f, 36f, fill)
+        val p = bold
+        p.textSize = 30f
+        label(canvas, title, (left + right) / 2f - p.measureText(title) / 2f, top + 47f, 30f, if (primary) bg else ink, b = true)
+        if (controller.lobbyFocus == GameController.Focus.UPDATE) focusRing(canvas, left, top, right, bottom, 36f)
+        text.textSize = 22f
+        label(canvas, status, (left + right) / 2f - text.measureText(status) / 2f, bottom + 38f, 22f, quiet)
+        text.textSize = 20f
+        val keys = "Arrow keys: move  ·  OK: select"
+        label(canvas, keys, (left + right) / 2f - text.measureText(keys) / 2f, bottom + 68f, 20f, Color.argb(140, 138, 144, 160))
     }
 
     // ------------------------------------------------------------ Marble Maze
@@ -346,35 +411,6 @@ class GameView(
         centered(canvas, title, 515f, 58f, ink, b = true)
         centered(canvas, line, 580f, 32f, accent)
         if (hint != null) centered(canvas, hint, 645f, 24f, quiet)
-    }
-
-    /** Build number and update status under the player list; the TV remote's OK acts on it. */
-    private fun drawUpdate(canvas: Canvas) {
-        val right = 1880f
-        val y = 400f
-        val build = "Build ${updates.currentBuild}"
-        val (msg, highlight) = when (updates.phase) {
-            UpdateManager.Phase.IDLE, UpdateManager.Phase.CHECKING -> "$build  ·  checking for updates..." to false
-            UpdateManager.Phase.UP_TO_DATE -> "$build  ·  up to date" to false
-            UpdateManager.Phase.AVAILABLE ->
-                "Update ready: build ${updates.latestBuild}  ·  press OK on the remote" to true
-            UpdateManager.Phase.NEEDS_PERMISSION ->
-                "Press OK, allow CouchBox to install apps, then come back" to true
-            UpdateManager.Phase.DOWNLOADING -> "Downloading update... ${updates.progress}%" to false
-            UpdateManager.Phase.INSTALLING -> "Installing: confirm on the screen that opens" to false
-            UpdateManager.Phase.ERROR -> "${(updates.message ?: "Update error").take(60)}  ·  OK to retry" to true
-        }
-        val p = if (highlight) bold else text
-        p.textSize = 26f
-        val w = p.measureText(msg)
-        if (highlight) {
-            fill.color = accent
-            fill.alpha = 255
-            canvas.drawRoundRect(right - w - 24f, y - 34f, right + 4f, y + 14f, 14f, 14f, fill)
-            label(canvas, msg, right - w - 10f, y, 26f, bg, b = true)
-        } else {
-            label(canvas, msg, right - w, y, 26f, quiet)
-        }
     }
 
     private fun drawCrash(canvas: Canvas, crash: String) {

@@ -20,6 +20,9 @@ class GameController(
 ) {
     enum class Screen { LOBBY, MAZE }
 
+    /** Which lobby item the TV remote's OK acts on; the arrow keys move between them. */
+    enum class Focus { GAME, UPDATE }
+
     data class LevelResult(val seconds: Float, val best: Float, val newBest: Boolean)
 
     var screen = Screen.LOBBY
@@ -42,6 +45,12 @@ class GameController(
         private set
 
     private var lastHitMs = 0L
+
+    var lobbyFocus = Focus.GAME
+
+    fun moveFocus() {
+        lobbyFocus = if (lobbyFocus == Focus.GAME) Focus.UPDATE else Focus.GAME
+    }
 
     fun best(level: Int): Float = prefs.getFloat("maze_best_$level", 0f)
 
@@ -121,7 +130,7 @@ class GameController(
                     lastHitMs = now
                     val k = ((e.speed - 200f) / 900f).coerceIn(0f, 1f)
                     server.haptic(controllerSlot, (15 + 25 * k).toInt(), (80 + 175 * k).toInt())
-                    sounds.thud(0.3f + 0.7f * k)
+                    sounds.thud(0.55f + 0.45f * k)
                     if (k > 0.5f) shake = max(shake, k * 0.5f)
                 }
                 MazeEvent.Fell -> {

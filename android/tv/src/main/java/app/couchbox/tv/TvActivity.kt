@@ -85,28 +85,37 @@ class TvActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-            val s = server ?: return true
-            if (controller.screen == GameController.Screen.MAZE) {
-                controller.onOk(s.snapshot())
+        val s = server ?: return super.onKeyDown(keyCode, event)
+        val inLobby = controller.screen == GameController.Screen.LOBBY
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (inLobby && controller.lobbyFocus == GameController.Focus.UPDATE) {
+                    updateAction()
+                } else {
+                    controller.onOk(s.snapshot())
+                }
                 return true
             }
-            // In the lobby an offered update comes first, then starting the game.
-            when (updates.phase) {
-                UpdateManager.Phase.AVAILABLE -> updates.downloadAndInstall()
-                UpdateManager.Phase.NEEDS_PERMISSION -> updates.openInstallPermission(this)
-                UpdateManager.Phase.ERROR ->
-                    if (updates.latestBuild > updates.currentBuild) updates.downloadAndInstall() else updates.check(force = true)
-                else -> if (!controller.onOk(s.snapshot())) s.debugVisible = !s.debugVisible
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (inLobby) {
+                controller.moveFocus()
+                return true
             }
-            return true
-        }
-        if (keyCode == KeyEvent.KEYCODE_BACK && controller.onBack()) return true
-        if (keyCode == KeyEvent.KEYCODE_MENU) {
-            updates.check(force = true)
-            return true
+            KeyEvent.KEYCODE_BACK -> if (controller.onBack()) return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** OK on the update button: check, install, or open the install permission. */
+    private fun updateAction() {
+        when (updates.phase) {
+            UpdateManager.Phase.AVAILABLE -> updates.downloadAndInstall()
+            UpdateManager.Phase.NEEDS_PERMISSION -> updates.openInstallPermission(this)
+            UpdateManager.Phase.ERROR ->
+                if (updates.latestBuild > updates.currentBuild) updates.downloadAndInstall() else updates.check(force = true)
+            UpdateManager.Phase.UP_TO_DATE, UpdateManager.Phase.IDLE -> updates.check(force = true)
+            else -> Unit   // busy checking, downloading or installing
+        }
     }
 }
 

@@ -29,10 +29,11 @@ and the TV holds a steady 60 fps (shown in the debug line, toggled with **B**).
 ## Updates
 
 Every push to `main` that passes CI publishes a GitHub Release named `build-<number>` with
-`couchbox-phone.apk` and `couchbox-tv.apk`. Both apps check it on start and every 30 minutes:
+`couchbox-phone.apk` and `couchbox-tv.apk`. Both apps check it on start and every 30 minutes, and either can be asked to check right away:
 
 - **Phone:** an **Update to build N** button appears on the connect screen.
-- **TV:** "Update ready" appears under the player list; press **OK** on the TV remote.
+- **TV:** a big button under the Marble Maze card says **Check for updates**, or **Install update: build N**
+  when one is ready (the remote's focus jumps to it). Arrow keys move between the game card and the button; OK selects.
 
 The first time, Android asks you to allow CouchBox to install apps; switch it on and come back.
 The download goes to the app's cache and is deleted once installed, so nothing piles up.

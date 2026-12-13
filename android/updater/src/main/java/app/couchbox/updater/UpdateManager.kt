@@ -55,7 +55,9 @@ class UpdateManager(context: Context, private val assetName: String) {
     @Volatile var onChange: (() -> Unit)? = null
 
     @Volatile private var info: UpdateInfo? = null
-    @Volatile private var lastCheckMs = 0L
+    /** When the last check started (System.currentTimeMillis), 0 if never. */
+    @Volatile var lastCheckMs = 0L
+        private set
 
     init {
         active = this
