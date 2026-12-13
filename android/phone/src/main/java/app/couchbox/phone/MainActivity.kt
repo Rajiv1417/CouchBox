@@ -32,6 +32,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.couchbox.core.Proto
+import app.couchbox.updater.UpdateManager
 
 private val BG = Color(0xFF14161C)
 private val PANEL = Color(0xFF232733)
@@ -58,12 +61,17 @@ private val PLAYER_COLORS = listOf(Color(0xFFFF5A5F), Color(0xFF3FA7FF), Color(0
 class MainActivity : ComponentActivity() {
     private lateinit var motion: MotionInput
     private lateinit var client: CouchClient
+    private lateinit var updates: UpdateManager
+    private val updateTick = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         motion = MotionInput(this)
         client = CouchClient(this, motion)
+        updates = UpdateManager(this, "couchbox-phone.apk")
+        updates.onChange = { runOnUiThread { updateTick.intValue++ } }
+        updates.check(force = true)
         val prefs = getSharedPreferences("couchbox", Context.MODE_PRIVATE)
         val savedIp = prefs.getString("ip", "") ?: ""
         val savedCode = prefs.getString("code", "") ?: ""
@@ -74,9 +82,16 @@ class MainActivity : ComponentActivity() {
                     if (client.state == LinkState.CONNECTED) {
                         ControllerScreen(client)
                     } else {
-                        ConnectScreen(client, motion.hasRotation, savedIp, savedCode) { ip, code ->
-                            prefs.edit().putString("ip", ip).putString("code", code).apply()
-                        }
+                        ConnectScreen(
+                            client = client,
+                            hasMotion = motion.hasRotation,
+                            savedIp = savedIp,
+                            savedCode = savedCode,
+                            update = UpdateUi(updates, updateTick.intValue) { updates.openInstallPermission(this) },
+                            onSave = { ip, code ->
+                                prefs.edit().putString("ip", ip).putString("code", code).apply()
+                            },
+                        )
                     }
                 }
             }
@@ -86,6 +101,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         motion.start()
+        // Back from the "install unknown apps" screen: carry on with the update if it is now allowed.
+        if (updates.phase == UpdateManager.Phase.NEEDS_PERMISSION && updates.canInstall()) {
+            updates.downloadAndInstall()
+        } else {
+            updates.check()
+        }
     }
 
     override fun onPause() {
@@ -105,11 +126,18 @@ fun ConnectScreen(
     hasMotion: Boolean,
     savedIp: String,
     savedCode: String,
+    update: UpdateUi,
     onSave: (String, String) -> Unit,
 ) {
     var ip by remember { mutableStateOf(savedIp) }
     var code by remember { mutableStateOf(savedCode) }
     val busy = client.state == LinkState.CONNECTING
+
+    // Look for TVs as soon as the screen opens; fill in the address when exactly one answers.
+    LaunchedEffect(Unit) { client.discover() }
+    LaunchedEffect(client.found.size) {
+        if (client.found.size == 1 && client.found[0].address != ip) ip = client.found[0].address
+    }
 
     Row(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -179,7 +207,44 @@ fun ConnectScreen(
             if (client.statusText.isNotEmpty()) {
                 Text(client.statusText, color = ACCENT, fontSize = 14.sp)
             }
+            Spacer(Modifier.height(16.dp))
+            UpdateRow(update)
         }
+    }
+}
+
+/** What the connect screen needs from the updater; [tick] changes whenever its state does. */
+class UpdateUi(val manager: UpdateManager, val tick: Int, val openPermission: () -> Unit)
+
+@Composable
+fun UpdateRow(update: UpdateUi) {
+    val m = update.manager
+    val build = "Build ${m.currentBuild}"
+    when (m.phase) {
+        UpdateManager.Phase.AVAILABLE -> {
+            Button(onClick = { m.downloadAndInstall() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Update to build ${m.latestBuild}")
+            }
+            m.message?.let { Text(it, color = QUIET, fontSize = 13.sp) }
+        }
+        UpdateManager.Phase.NEEDS_PERMISSION -> {
+            Text("Allow CouchBox to install updates, then come back.", color = ACCENT, fontSize = 14.sp)
+            Button(onClick = update.openPermission, modifier = Modifier.fillMaxWidth()) { Text("Open setting") }
+        }
+        UpdateManager.Phase.DOWNLOADING -> Text("$build  ·  downloading update ${m.progress}%", color = QUIET, fontSize = 14.sp)
+        UpdateManager.Phase.INSTALLING -> Text("$build  ·  confirm the install on screen", color = QUIET, fontSize = 14.sp)
+        UpdateManager.Phase.ERROR -> {
+            Text(m.message ?: "Update error", color = ACCENT, fontSize = 13.sp)
+            TextButton(onClick = {
+                if (m.latestBuild > m.currentBuild) m.downloadAndInstall() else m.check(force = true)
+            }) { Text("Try again", color = INK) }
+        }
+        UpdateManager.Phase.UP_TO_DATE -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$build  ·  up to date", color = QUIET, fontSize = 14.sp)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { m.check(force = true) }) { Text("Check again", color = INK) }
+        }
+        else -> Text("$build  ·  checking for updates...", color = QUIET, fontSize = 14.sp)
     }
 }
 

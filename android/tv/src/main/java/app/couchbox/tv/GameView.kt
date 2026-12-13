@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.view.View
 import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
+import app.couchbox.updater.UpdateManager
 import kotlin.math.min
 
 /**
@@ -21,6 +22,7 @@ class GameView(
     private val server: TvServer,
     private val address: String,
     private val lastCrash: String?,
+    private val updates: UpdateManager,
 ) : View(context) {
 
     private val bg = Color.parseColor("#14161C")
@@ -132,13 +134,43 @@ class GameView(
             label(canvas, "${p.name.take(16)}   $ping", lx + 40f, ly, 28f, ink)
         }
 
+        drawUpdate(canvas)
         if (lastCrash != null) drawCrash(canvas, lastCrash)
         if (server.debugVisible) drawDebug(canvas, players)
     }
 
+    /** Build number and update status under the player list; the TV remote's OK acts on it. */
+    private fun drawUpdate(canvas: Canvas) {
+        val right = 1880f
+        val y = 400f
+        val build = "Build ${updates.currentBuild}"
+        val (msg, highlight) = when (updates.phase) {
+            UpdateManager.Phase.IDLE, UpdateManager.Phase.CHECKING -> "$build  ·  checking for updates..." to false
+            UpdateManager.Phase.UP_TO_DATE -> "$build  ·  up to date" to false
+            UpdateManager.Phase.AVAILABLE ->
+                "Update ready: build ${updates.latestBuild}  ·  press OK on the remote" to true
+            UpdateManager.Phase.NEEDS_PERMISSION ->
+                "Press OK, allow CouchBox to install apps, then come back" to true
+            UpdateManager.Phase.DOWNLOADING -> "Downloading update... ${updates.progress}%" to false
+            UpdateManager.Phase.INSTALLING -> "Installing: confirm on the screen that opens" to false
+            UpdateManager.Phase.ERROR -> "${(updates.message ?: "Update error").take(60)}  ·  OK to retry" to true
+        }
+        val p = if (highlight) bold else text
+        p.textSize = 26f
+        val w = p.measureText(msg)
+        if (highlight) {
+            fill.color = accent
+            fill.alpha = 255
+            canvas.drawRoundRect(right - w - 24f, y - 34f, right + 4f, y + 14f, 14f, 14f, fill)
+            label(canvas, msg, right - w - 10f, y, 26f, bg, b = true)
+        } else {
+            label(canvas, msg, right - w, y, 26f, quiet)
+        }
+    }
+
     private fun drawCrash(canvas: Canvas, crash: String) {
         val lines = crash.lines().take(9)
-        val top = 380f
+        val top = 470f
         fill.color = Color.argb(200, 60, 0, 0)
         canvas.drawRect(1100f, top, 1880f, top + 40f + lines.size * 28f, fill)
         label(canvas, "Last run crashed. Please send a photo of this:", 1115f, top + 30f, 22f, colors[0], b = true)

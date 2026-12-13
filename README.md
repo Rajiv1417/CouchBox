@@ -22,28 +22,40 @@ A debug panel on the TV shows ping, packets per second, dropped packets and tilt
 
 **Passes when** median ping is under 20 ms on home Wi-Fi and nothing stutters over 10 minutes.
 
-## Get the APKs
+## Updates
 
-1. On GitHub, open **Actions**, then the latest green run of **Build Android apps**.
-2. Under **Artifacts**, download `couchbox-tv-debug` and `couchbox-phone-debug`. Each is a zip with one APK inside.
+Every push to `main` that passes CI publishes a GitHub Release named `build-<number>` with
+`couchbox-phone.apk` and `couchbox-tv.apk`. Both apps check it on start and every 30 minutes:
+
+- **Phone:** an **Update to build N** button appears on the connect screen.
+- **TV:** "Update ready" appears under the player list; press **OK** on the TV remote.
+
+The first time, Android asks you to allow CouchBox to install apps; switch it on and come back.
+The download goes to the app's cache and is deleted once installed, so nothing piles up.
+The 10 newest releases are kept.
+
+## Get the APKs by hand
+
+Open the repo's **Releases** page and download `couchbox-phone.apk` and `couchbox-tv.apk`
+from the newest build (or the artifacts of the latest **Build Android apps** run under **Actions**).
 
 ## Install
 
 **First time only:** uninstall any older CouchBox app from the TV and the phone. Builds are now
 signed with one fixed key, so from here on each new APK installs over the old one.
 
-**Phone:** unzip and open `phone-debug.apk`; allow installing from this source when asked.
+**Phone:** open `couchbox-phone.apk`; allow installing from this source when asked.
 
 **TV**, any one of these:
 
-- **USB pen drive:** copy `tv-debug.apk` to the drive, plug it into the TV, and open it with a file manager app on the TV (for example File Commander or X-plore from the Play Store). Allow installing unknown apps for that file manager when asked.
+- **USB pen drive:** copy `couchbox-tv.apk` to the drive, plug it into the TV, and open it with a file manager app on the TV (for example File Commander or X-plore from the Play Store). Allow installing unknown apps for that file manager when asked.
 - **Send Files to TV:** install that app on both phone and TV, send the APK from the phone, then open it on the TV.
-- **ADB over Wi-Fi** (from a laptop): turn on Developer options on the TV, enable USB debugging, then `adb connect <TV-IP>` and `adb install -r tv-debug.apk`.
+- **ADB over Wi-Fi** (from a laptop): turn on Developer options on the TV, enable USB debugging, then `adb connect <TV-IP>` and `adb install -r couchbox-tv.apk`.
 
 ## Test
 
-1. Open **CouchBox** on the TV. It shows a 4-digit room code and the TV address.
-2. Open **CouchBox** on the phone, tap **Find TV**, pick the TV (or type the TV address), type the room code, tap **Connect**.
+1. Open **CouchBox** on the TV. It shows a 4-digit room code (it stays the same every time) and the TV address.
+2. Open **CouchBox** on the phone. It looks for the TV by itself and fills in the address; type the room code once and tap **Connect**. Next time both are remembered.
 3. Hold the phone in landscape like a steering wheel and press **Recenter**.
 4. Tilt: right edge down moves the dot right, top edge away moves it up. The small faint dot is the raw tilt; the big dot is smoothed.
 5. **A** pulses your dot and buzzes the phone. **B** (or OK on the TV remote) hides or shows the debug panel. **Pause** freezes your dot. Hitting a screen edge buzzes the phone.

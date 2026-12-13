@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// CI builds are numbered 1000 + the GitHub run number, so every published build is
+// newer than the last; the in-app updater compares these numbers.
+val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val buildNumber = if (ciRun != null) 1000 + ciRun else 1
+
 android {
     namespace = "app.couchbox.tv"
     compileSdk = 35
@@ -11,8 +16,8 @@ android {
         applicationId = "app.couchbox.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = buildNumber
+        versionName = "0.3.$buildNumber"
     }
 
     signingConfigs {
@@ -42,4 +47,5 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":updater"))
 }

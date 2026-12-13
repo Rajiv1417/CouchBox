@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CouchBox"
-include(":core", ":phone", ":tv")
+include(":core", ":updater", ":phone", ":tv")

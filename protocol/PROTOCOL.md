@@ -39,6 +39,10 @@ newest one is ignored. Gaps in `seq` are counted as dropped packets.
 DISCOVER, DISCOVER_REPLY and REJECT are additions to the design doc's table,
 needed until QR pairing exists.
 
+The phone sends DISCOVER twice over: as a broadcast, and as an ordinary packet to every
+address in its own /24 (for example 192.168.1.1 to .254). Many home routers drop
+broadcasts between Wi-Fi devices; the address sweep still reaches the TV.
+
 HELLO `mode`: 0 = Gyro Remote, 1 = Camera, 2 = TV Remote, 3 = Game Pad.
 
 Colour index: 0 = red, 1 = blue, 2 = yellow, 3 = green.

@@ -9,12 +9,14 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import app.couchbox.core.Net
 import app.couchbox.core.TvServer
+import app.couchbox.updater.UpdateManager
 import java.io.File
 import kotlin.random.Random
 
 class TvActivity : Activity() {
     private var server: TvServer? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private lateinit var updates: UpdateManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
@@ -23,7 +25,7 @@ class TvActivity : Activity() {
 
         val lastCrash = CrashLog.takeLast(this)
         val tvName = Build.MODEL?.takeIf { it.isNotBlank() }?.take(16) ?: "CouchBox TV"
-        val s = TvServer(roomCode = Random.nextInt(1000, 10000), tvName = tvName)
+        val s = TvServer(roomCode = roomCode(), tvName = tvName)
         s.start()
         server = s
 
@@ -35,10 +37,34 @@ class TvActivity : Activity() {
                 acquire()
             }
         } catch (e: Exception) {
-            // Discovery may not work, but typing the TV address still does.
+            // The phone's address sweep and manual entry still work.
         }
 
-        setContentView(GameView(this, s, Net.localIPv4(), lastCrash))
+        updates = UpdateManager(this, "couchbox-tv.apk")
+        updates.check(force = true)
+
+        setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates))
+    }
+
+    /** The room code stays the same across launches, so phones can remember it. */
+    private fun roomCode(): Int {
+        val prefs = getSharedPreferences("couchbox", Context.MODE_PRIVATE)
+        var code = prefs.getInt("room_code", 0)
+        if (code !in 1000..9999) {
+            code = Random.nextInt(1000, 10000)
+            prefs.edit().putInt("room_code", code).apply()
+        }
+        return code
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the "install unknown apps" screen: carry on with the update if it is now allowed.
+        if (updates.phase == UpdateManager.Phase.NEEDS_PERMISSION && updates.canInstall()) {
+            updates.downloadAndInstall()
+        } else {
+            updates.check()
+        }
     }
 
     override fun onDestroy() {
@@ -54,7 +80,17 @@ class TvActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-            server?.let { it.debugVisible = !it.debugVisible }
+            when (updates.phase) {
+                UpdateManager.Phase.AVAILABLE -> updates.downloadAndInstall()
+                UpdateManager.Phase.NEEDS_PERMISSION -> updates.openInstallPermission(this)
+                UpdateManager.Phase.ERROR ->
+                    if (updates.latestBuild > updates.currentBuild) updates.downloadAndInstall() else updates.check(force = true)
+                else -> server?.let { it.debugVisible = !it.debugVisible }
+            }
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            updates.check(force = true)
             return true
         }
         return super.onKeyDown(keyCode, event)
