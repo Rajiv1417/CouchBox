@@ -5,15 +5,23 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
+import app.couchbox.core.PlayerView
 import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
+import app.couchbox.core.maze.Levels
+import app.couchbox.core.maze.MazeGame
 import app.couchbox.updater.UpdateManager
+import java.util.Locale
 import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
- * Draws milestone 1: join info, player list, one dot per player, and the debug panel.
+ * Draws the lobby (join info, players, tilt dots, game card) and Marble Maze.
  * Everything is laid out on a 1920x1080 design canvas and scaled to the real screen.
  */
 @SuppressLint("ViewConstructor")
@@ -23,6 +31,7 @@ class GameView(
     private val address: String,
     private val lastCrash: String?,
     private val updates: UpdateManager,
+    private val controller: GameController,
 ) : View(context) {
 
     private val bg = Color.parseColor("#14161C")
@@ -45,6 +54,17 @@ class GameView(
 
     private var lastFrameNs = 0L
     private var fps = 60f
+    private var clock = 0f
+
+    // Marble Maze colours
+    private val wood = Color.parseColor("#C99A5E")
+    private val woodLine = Color.argb(28, 90, 50, 20)
+    private val frame = Color.parseColor("#4A2E16")
+    private val wall = Color.parseColor("#5B3A1E")
+    private val wallTop = Color.parseColor("#7C5230")
+    private val holeRim = Color.parseColor("#3A2410")
+    private val holeInside = Color.parseColor("#0B0704")
+    private val goalColor = Color.parseColor("#3FD17A")
 
     init {
         isFocusable = true
@@ -58,13 +78,17 @@ class GameView(
         lastFrameNs = now
         fps = fps * 0.95f + (1f / dt) * 0.05f
         server.update(dt)
+        val players = server.snapshot()
+        controller.update(dt, players)
+        clock += dt
 
         canvas.drawColor(bg)
         val scale = min(width / 1920f, height / 1080f)
         canvas.save()
         canvas.translate((width - 1920f * scale) / 2f, (height - 1080f * scale) / 2f)
         canvas.scale(scale, scale)
-        drawScene(canvas)
+        if (controller.screen == GameController.Screen.MAZE) drawMaze(canvas, players) else drawLobby(canvas, players)
+        if (lastCrash != null) drawCrash(canvas, lastCrash)
         canvas.restore()
 
         postInvalidateOnAnimation()
@@ -77,8 +101,7 @@ class GameView(
         canvas.drawText(s, x, y, p)
     }
 
-    private fun drawScene(canvas: Canvas) {
-        val players = server.snapshot()
+    private fun drawLobby(canvas: Canvas, players: List<PlayerView>) {
         val cx = 960f
         val cy = 540f
 
@@ -134,9 +157,195 @@ class GameView(
             label(canvas, "${p.name.take(16)}   $ping", lx + 40f, ly, 28f, ink)
         }
 
+        drawGameCard(canvas, players)
         drawUpdate(canvas)
-        if (lastCrash != null) drawCrash(canvas, lastCrash)
         if (server.debugVisible) drawDebug(canvas, players)
+    }
+
+    // ------------------------------------------------------------ lobby game card
+
+    private fun drawGameCard(canvas: Canvas, players: List<PlayerView>) {
+        val left = 640f
+        val top = 40f
+        fill.color = Color.parseColor("#232733")
+        fill.alpha = 235
+        canvas.drawRoundRect(left, top, left + 660f, top + 190f, 22f, 22f, fill)
+        fill.color = wood
+        fill.alpha = 255
+        canvas.drawRoundRect(left + 24f, top + 30f, left + 154f, top + 160f, 16f, 16f, fill)
+        fill.color = holeInside
+        canvas.drawCircle(left + 118f, top + 122f, 16f, fill)
+        fill.color = Color.parseColor("#D9DDE4")
+        canvas.drawCircle(left + 66f, top + 72f, 18f, fill)
+        label(canvas, "Marble Maze", left + 180f, top + 70f, 40f, ink, b = true)
+        label(canvas, "${Levels.all.size} levels  ·  tilt the board, dodge the holes", left + 180f, top + 112f, 24f, quiet)
+        if (players.isEmpty()) {
+            label(canvas, "Connect a phone to play", left + 180f, top + 158f, 26f, quiet)
+        } else {
+            label(canvas, "Press A on your phone to play", left + 180f, top + 158f, 26f, accent, b = true)
+        }
+    }
+
+    // ------------------------------------------------------------ Marble Maze
+
+    private fun formatTime(sec: Float): String {
+        val s = if (sec < 0f) 0f else sec
+        val m = (s / 60f).toInt()
+        val rest = s - m * 60
+        return if (m > 0) String.format(Locale.ROOT, "%d:%04.1f", m, rest) else String.format(Locale.ROOT, "%.1f s", rest)
+    }
+
+    private fun centered(canvas: Canvas, s: String, y: Float, size: Float, color: Int, b: Boolean = false) {
+        val p = if (b) bold else text
+        p.textSize = size
+        label(canvas, s, 960f - p.measureText(s) / 2f, y, size, color, b)
+    }
+
+    private fun drawMaze(canvas: Canvas, players: List<PlayerView>) {
+        val g = controller.maze ?: return
+        val level = g.level
+        val me = players.firstOrNull { it.slot == controller.controllerSlot }
+        val myColor = colors[(if (controller.controllerSlot >= 0) controller.controllerSlot else 0) % colors.size]
+
+        // HUD.
+        label(canvas, "Level ${controller.levelIndex + 1}/${Levels.all.size}  ·  ${level.name}", 160f, 72f, 40f, ink, b = true)
+        val best = controller.best(controller.levelIndex)
+        label(canvas, if (best > 0f) "Best ${formatTime(best)}" else "No best time yet", 160f, 114f, 26f, quiet)
+        centered(canvas, formatTime(g.elapsed), 100f, 64f, accent, b = true)
+        val who = me?.name ?: "waiting for a phone"
+        bold.textSize = 28f
+        val whoW = bold.measureText(who)
+        fill.color = myColor
+        fill.alpha = 255
+        canvas.drawCircle(1760f - whoW - 26f, 62f, 12f, fill)
+        label(canvas, who, 1760f - whoW, 72f, 28f, ink, b = true)
+        val falls = "Falls ${g.falls}"
+        text.textSize = 26f
+        label(canvas, falls, 1760f - text.measureText(falls), 114f, 26f, quiet)
+        if (server.debugVisible && me != null) {
+            val ping = if (me.pingMedianMs >= 0) "${me.pingMedianMs} ms" else "-"
+            label(
+                canvas,
+                String.format(
+                    Locale.ROOT,
+                    "ping %s  ·  %d pkts/s  ·  dropped %d  ·  tilt %+.1f° / %+.1f°  ·  %d fps  ·  B hides",
+                    ping, me.pps, me.dropped, me.roll, me.pitch, fps.toInt(),
+                ),
+                160f, 150f, 20f, quiet,
+            )
+        }
+
+        // Board, shaken a little after hard hits and falls.
+        val ox = (1920f - g.boardWidth) / 2f
+        val oy = 170f
+        canvas.save()
+        if (controller.shake > 0f) {
+            val amp = controller.shake * 10f
+            canvas.translate((Random.nextFloat() * 2f - 1f) * amp, (Random.nextFloat() * 2f - 1f) * amp)
+        }
+        canvas.translate(ox, oy)
+        val c = g.cell
+
+        fill.color = frame
+        fill.alpha = 255
+        canvas.drawRoundRect(-14f, -14f, g.boardWidth + 14f, g.boardHeight + 14f, 18f, 18f, fill)
+        fill.color = wood
+        canvas.drawRect(0f, 0f, g.boardWidth, g.boardHeight, fill)
+        fill.color = woodLine
+        var gy = 18f
+        while (gy < g.boardHeight) {
+            canvas.drawRect(0f, gy, g.boardWidth, gy + 3f, fill)
+            gy += 37f
+        }
+
+        for (cy in 0 until level.rowCount) {
+            for (cx in 0 until level.cols) {
+                if (!level.isWall(cx, cy)) continue
+                val l = cx * c
+                val t = cy * c
+                fill.color = wall
+                canvas.drawRect(l, t, l + c, t + c, fill)
+                if (!level.isWall(cx, cy - 1)) {
+                    fill.color = wallTop
+                    canvas.drawRect(l, t, l + c, t + 10f, fill)
+                }
+            }
+        }
+
+        for (h in g.holes) {
+            fill.color = holeRim
+            canvas.drawCircle(h[0], h[1], g.holeRadius + 5f, fill)
+            fill.color = holeInside
+            canvas.drawCircle(h[0], h[1], g.holeRadius, fill)
+        }
+
+        // Start ring and pulsing goal.
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 4f
+        fill.color = Color.argb(110, 255, 255, 255)
+        canvas.drawCircle(g.startX, g.startY, c * 0.36f, fill)
+        fill.color = goalColor
+        canvas.drawCircle(g.goalX, g.goalY, c * 0.36f + 6f * (1f + sin(clock * 5f)), fill)
+        fill.style = Paint.Style.FILL
+        fill.color = goalColor
+        fill.alpha = 200
+        canvas.drawCircle(g.goalX, g.goalY, c * 0.3f, fill)
+        fill.alpha = 255
+
+        // Marble: shadow, metal ball, player's colour ring. Shrinks while falling.
+        val r = g.radius * (1f - 0.75f * g.fallProgress)
+        if (r > 1f) {
+            fill.color = Color.argb((70 * (1f - g.fallProgress)).toInt(), 0, 0, 0)
+            canvas.drawCircle(g.x + 5f, g.y + 7f, r, fill)
+            fill.shader = RadialGradient(
+                g.x - r * 0.35f, g.y - r * 0.35f, r * 1.3f,
+                intArrayOf(Color.WHITE, Color.parseColor("#B8BEC8"), Color.parseColor("#4A505C")),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(g.x, g.y, r, fill)
+            fill.shader = null
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 3f
+            fill.color = myColor
+            canvas.drawCircle(g.x, g.y, r + 2f, fill)
+            fill.style = Paint.Style.FILL
+        }
+        canvas.restore()
+
+        // Messages over the board.
+        when {
+            me == null -> overlay(canvas, "Waiting for a phone", "Connect CouchBox on a phone, then press A", null)
+            me.frozen -> overlay(canvas, "Lost the phone", "Check the Wi-Fi; the game carries on when it is back", null)
+            me.paused -> overlay(canvas, "Paused", "Press Pause on the phone to carry on", null)
+            g.state == MazeGame.State.INTRO -> overlay(canvas, "Level ${controller.levelIndex + 1}", level.name, "Tilt to roll the marble to the green goal")
+            g.state == MazeGame.State.DONE -> {
+                val res = controller.result
+                if (controller.allDone) {
+                    overlay(
+                        canvas,
+                        "Saare ${Levels.all.size} levels poore!",
+                        "Total ${formatTime(controller.totalTime)}",
+                        "A on the phone or OK: play again   ·   Back: lobby",
+                    )
+                } else if (res != null) {
+                    overlay(
+                        canvas,
+                        "Shabash! ${formatTime(res.seconds)}",
+                        if (res.newBest) "New best time!" else "Best ${formatTime(res.best)}",
+                        "A on the phone or OK: next level   ·   Back: lobby",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun overlay(canvas: Canvas, title: String, line: String, hint: String?) {
+        fill.color = Color.argb(185, 10, 12, 16)
+        canvas.drawRoundRect(560f, 420f, 1360f, if (hint != null) 690f else 640f, 28f, 28f, fill)
+        centered(canvas, title, 515f, 58f, ink, b = true)
+        centered(canvas, line, 580f, 32f, accent)
+        if (hint != null) centered(canvas, hint, 645f, 24f, quiet)
     }
 
     /** Build number and update status under the player list; the TV remote's OK acts on it. */
@@ -188,7 +397,7 @@ class GameView(
         canvas.drawRect(40f, top - 50f, 1580f, 1040f, fill)
         label(
             canvas,
-            "DEBUG  ·  OK on the TV remote or B on a phone hides this  ·  ${fps.toInt()} fps  ·  faint dot = raw tilt, big dot = smoothed",
+            "DEBUG  ·  B on a phone hides this  ·  ${fps.toInt()} fps  ·  faint dot = raw tilt, big dot = smoothed",
             60f, top - 14f, 22f, quiet,
         )
         val cols = floatArrayOf(60f, 110f, 400f, 640f, 780f, 920f, 1030f, 1150f, 1270f, 1400f)

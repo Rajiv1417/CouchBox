@@ -279,7 +279,7 @@ fun ControllerScreen(client: CouchClient) {
             ) {
                 PadButton("Recenter", GREY, Proto.BTN_RECENTER, client, Modifier.size(width = 170.dp, height = 60.dp), round = false)
                 PadButton("Pause", GREY, Proto.BTN_PAUSE, client, Modifier.size(width = 170.dp, height = 60.dp), round = false)
-                Text("Tilt the phone to move your dot", color = QUIET, fontSize = 13.sp)
+                Text("Tilt to play  ·  A to start a game", color = QUIET, fontSize = 13.sp)
             }
             Spacer(Modifier.weight(1f))
             PadButton("B", color, Proto.BTN_B, client, Modifier.size(150.dp), round = true)

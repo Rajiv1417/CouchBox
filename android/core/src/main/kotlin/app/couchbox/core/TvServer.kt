@@ -37,6 +37,9 @@ data class PlayerView(
     val frozen: Boolean,
 )
 
+/** A button going down on a phone; games read these with [TvServer.drainPresses]. */
+data class ButtonPress(val slot: Int, val bit: Int)
+
 internal class Player(val key: String, val address: InetAddress, val port: Int, val slot: Int) {
     var name = ""
     var lastSeq = -1L
@@ -97,6 +100,7 @@ class TvServer(
 
     private val lock = Any()
     private val players = LinkedHashMap<String, Player>()
+    private val presses = ArrayList<ButtonPress>()
     private val seq = AtomicInteger(0)
     private var socket: DatagramSocket? = null
     @Volatile private var running = false
@@ -160,6 +164,20 @@ class TvServer(
     }
 
     fun snapshot(): List<PlayerView> = synchronized(lock) { snapshotLocked(clockMs()) }
+
+    /** Button presses since the last call, oldest first. */
+    fun drainPresses(): List<ButtonPress> = synchronized(lock) {
+        val out = presses.toList()
+        presses.clear()
+        out
+    }
+
+    /** Buzzes the phone in [slot], if that player is still connected. */
+    fun haptic(slot: Int, durationMs: Int, strength: Int) {
+        synchronized(lock) {
+            players.values.firstOrNull { it.slot == slot }?.let { sendHaptic(it, durationMs, strength) }
+        }
+    }
 
     private fun snapshotLocked(now: Long): List<PlayerView> =
         players.values.sortedBy { it.slot }.map { p ->
@@ -323,6 +341,10 @@ class TvServer(
         val a = Tilt.angles(p.qx, p.qy, p.qz, p.qw)
         p.roll = a[0]
         p.pitch = a[1]
+
+        for (bit in intArrayOf(Proto.BTN_A, Proto.BTN_B, Proto.BTN_RECENTER, Proto.BTN_PAUSE)) {
+            if ((pressed and bit) != 0 && presses.size < 64) presses += ButtonPress(p.slot, bit)
+        }
 
         if (p.needsCalibration || (pressed and Proto.BTN_RECENTER) != 0) calibrate(p)
         if ((pressed and Proto.BTN_A) != 0) {

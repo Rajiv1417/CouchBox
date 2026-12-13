@@ -17,6 +17,8 @@ class TvActivity : Activity() {
     private var server: TvServer? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private lateinit var updates: UpdateManager
+    private lateinit var sounds: Sounds
+    private lateinit var controller: GameController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
@@ -43,7 +45,10 @@ class TvActivity : Activity() {
         updates = UpdateManager(this, "couchbox-tv.apk")
         updates.check(force = true)
 
-        setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates))
+        sounds = Sounds()
+        controller = GameController(s, getSharedPreferences("couchbox", Context.MODE_PRIVATE), sounds)
+
+        setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates, controller))
     }
 
     /** The room code stays the same across launches, so phones can remember it. */
@@ -71,6 +76,7 @@ class TvActivity : Activity() {
         super.onDestroy()
         server?.close()
         server = null
+        if (::sounds.isInitialized) sounds.release()
         try {
             multicastLock?.release()
         } catch (e: Exception) {
@@ -80,15 +86,22 @@ class TvActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            val s = server ?: return true
+            if (controller.screen == GameController.Screen.MAZE) {
+                controller.onOk(s.snapshot())
+                return true
+            }
+            // In the lobby an offered update comes first, then starting the game.
             when (updates.phase) {
                 UpdateManager.Phase.AVAILABLE -> updates.downloadAndInstall()
                 UpdateManager.Phase.NEEDS_PERMISSION -> updates.openInstallPermission(this)
                 UpdateManager.Phase.ERROR ->
                     if (updates.latestBuild > updates.currentBuild) updates.downloadAndInstall() else updates.check(force = true)
-                else -> server?.let { it.debugVisible = !it.debugVisible }
+                else -> if (!controller.onOk(s.snapshot())) s.debugVisible = !s.debugVisible
             }
             return true
         }
+        if (keyCode == KeyEvent.KEYCODE_BACK && controller.onBack()) return true
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             updates.check(force = true)
             return true

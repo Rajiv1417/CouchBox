@@ -15,12 +15,16 @@ later a camera); the TV runs the games. Everything talks over home Wi-Fi.
 The first TV app used Godot 4; it closed on launch on a Hisense A4G, so the TV app is now
 native Kotlin. The Godot version is in the git history.
 
-## Current milestone: 1, "Pipe works"
+## Milestones
 
-The phone sends its tilt to the TV 60 times a second, and the TV moves a dot.
-A debug panel on the TV shows ping, packets per second, dropped packets and tilt.
+1. **Pipe works** (done): the phone sends its tilt 60 times a second and the TV moves a dot; ping 13-14 ms at home.
+2. **Marble Maze** (current): tilt the phone to roll a marble from Start to the green goal on a wooden board.
+   Five levels (`android/core/.../maze/Levels.kt`), holes send you back to Start, best time per level is saved on the TV.
+   Walls thud on the TV and buzz the phone. Press **A** in the lobby to start, **A** after a level for the next one,
+   **Back** on the TV remote for the lobby. **Pause** and **Recenter** work mid-level.
 
-**Passes when** median ping is under 20 ms on home Wi-Fi and nothing stutters over 10 minutes.
+**Milestone 2 passes when** two family members finish level 1 without help, Recenter works mid-level,
+and the TV holds a steady 60 fps (shown in the debug line, toggled with **B**).
 
 ## Updates
 
