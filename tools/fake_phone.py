@@ -15,7 +15,7 @@ CODE = int(sys.argv[2]) if len(sys.argv) > 2 else 4242
 PORT = 47800
 
 HELLO, WELCOME, DISCOVER, DISCOVER_REPLY, REJECT = 0x01, 0x02, 0x03, 0x04, 0x05
-REMOTE, HAPTIC, PING, PONG = 0x10, 0x30, 0x40, 0x41
+REMOTE, HAPTIC, STATE, PING, PONG = 0x10, 0x30, 0x31, 0x40, 0x41
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.settimeout(0.2)
@@ -117,6 +117,9 @@ check("PING gets PONG with the same time", p is not None and struct.unpack("<I",
 
 tv_ping = wait_for(PING, timeout=2.5, resend=lambda: remote(tilted))
 check("TV sends PING every second", tv_ping is not None and len(tv_ping) == 12)
+
+state = wait_for(STATE, timeout=2.5, resend=lambda: remote(tilted))
+check("TV sends STATE (lobby)", state is not None and len(state) == 13 and state[8] == 0)
 
 if failures:
     print(f"{len(failures)} check(s) failed")

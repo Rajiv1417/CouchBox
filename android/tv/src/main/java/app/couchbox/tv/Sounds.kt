@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.min
 import kotlin.math.sin
 
 /** Short game sounds, synthesised at start-up so the app needs no audio files. */
@@ -19,6 +20,22 @@ class Sounds {
         val click = if (t < 0.006) (noise.nextDouble() * 2 - 1) * (1 - t / 0.006) * 0.7 else 0.0
         (body * 0.7 + click).toFloat()
     })
+    // A balloon pop: a burst of noise and a quick rising chirp.
+    private val popTrack = make(synth(0.12f) { t ->
+        val burst = if (t < 0.005) (noise.nextDouble() * 2 - 1) * 0.9 else 0.0
+        val f = 900 + 2600 * t
+        (burst + sin(2 * PI * f * t) * exp(-t / 0.03) * 0.6).toFloat()
+    })
+
+    // "Shabash!": C-E-G-C going up, the last note held.
+    private val melodyTrack = make(synth(1.0f) { t ->
+        val notes = doubleArrayOf(523.25, 659.25, 783.99, 1046.5)
+        val i = min(3, (t / 0.16).toInt())
+        val local = t - i * 0.16
+        val env = if (i < 3) exp(-local / 0.12) else exp(-local / 0.35)
+        ((sin(2 * PI * notes[i] * t) * 0.55 + sin(2 * PI * notes[i] * 2 * t) * 0.2) * env).toFloat()
+    })
+
     private val plopTrack = make(synth(0.32f) { t ->
         val f = 620 - 1500 * t   // falling pitch
         (sin(2 * PI * f * t) * exp(-t / 0.12)).toFloat() * 0.8f
@@ -32,9 +49,11 @@ class Sounds {
     fun thud(volume: Float) = play(thudTrack, volume)
     fun plop() = play(plopTrack, 0.9f)
     fun ding() = play(dingTrack, 0.8f)
+    fun pop() = play(popTrack, 0.9f)
+    fun melody() = play(melodyTrack, 0.9f)
 
     fun release() {
-        for (t in listOf(thudTrack, plopTrack, dingTrack)) {
+        for (t in listOf(thudTrack, plopTrack, dingTrack, popTrack, melodyTrack)) {
             try {
                 t?.release()
             } catch (e: Exception) {

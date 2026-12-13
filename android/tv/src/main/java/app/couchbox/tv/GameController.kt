@@ -4,29 +4,58 @@ import android.content.SharedPreferences
 import app.couchbox.core.PlayerView
 import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
+import app.couchbox.core.balloons.BalloonEvent
+import app.couchbox.core.balloons.BalloonGame
+import app.couchbox.core.balloons.Bird
 import app.couchbox.core.maze.Levels
 import app.couchbox.core.maze.MazeEvent
 import app.couchbox.core.maze.MazeGame
 import kotlin.math.max
+import kotlin.math.min
 
 /**
- * Which screen the TV shows and the rules around it: the lobby, and Marble Maze
- * (one phone tilts the board; A moves on after a level; Back returns to the lobby).
+ * Which screen the TV shows and the rules around it: the lobby, Marble Maze
+ * (one phone tilts the board) and Gubbare (every phone flies a bird and pops balloons).
  */
 class GameController(
     private val server: TvServer,
     private val prefs: SharedPreferences,
     private val sounds: Sounds,
 ) {
-    enum class Screen { LOBBY, MAZE }
+    enum class Screen { LOBBY, MAZE, BALLOONS }
 
     /** Which lobby item the TV remote's OK acts on; the arrow keys move between them. */
-    enum class Focus { GAME, UPDATE }
+    enum class Focus { MAZE, BALLOONS, UPDATE }
 
     data class LevelResult(val seconds: Float, val best: Float, val newBest: Boolean)
 
+    /** A bird on screen: position, facing (1 right, -1 left). */
+    class BirdState(var x: Float, var y: Float, var facing: Float = 1f)
+
+    /** A balloon that just popped, for the burst drawn on screen. */
+    class PopFx(val x: Float, val y: Float, val colorIndex: Int, var age: Float = 0f)
+
     var screen = Screen.LOBBY
         private set
+
+    var lobbyFocus = Focus.MAZE
+        set(value) {
+            field = value
+            if (value != Focus.UPDATE) lastGameFocus = value
+        }
+    private var lastGameFocus = Focus.MAZE
+
+    fun moveFocus(step: Int) {
+        val all = Focus.values()
+        lobbyFocus = all[(lobbyFocus.ordinal + step + all.size) % all.size]
+    }
+
+    /** 0..1, how hard the screen is shaking right now. */
+    var shake = 0f
+        private set
+
+    // ---------------------------------------------------------------- Marble Maze state
+
     var maze: MazeGame? = null
         private set
     var levelIndex = 0
@@ -39,42 +68,47 @@ class GameController(
         private set
     var totalTime = 0f
         private set
-
-    /** 0..1, how hard the board is shaking right now. */
-    var shake = 0f
-        private set
-
     private var lastHitMs = 0L
 
-    var lobbyFocus = Focus.GAME
-
-    fun moveFocus() {
-        lobbyFocus = if (lobbyFocus == Focus.GAME) Focus.UPDATE else Focus.GAME
-    }
-
     fun best(level: Int): Float = prefs.getFloat("maze_best_$level", 0f)
+
+    // ---------------------------------------------------------------- Gubbare state
+
+    var balloons: BalloonGame? = null
+        private set
+    val birds = LinkedHashMap<Int, BirdState>()
+    val pops = mutableListOf<PopFx>()
+
+    /** Seconds since the last "Shabash!", or -1 when none is showing. */
+    var celebrateAge = -1f
+        private set
+
+    // ---------------------------------------------------------------- frame update
 
     fun update(dt: Float, players: List<PlayerView>) {
         val presses = server.drainPresses()
         shake = max(0f, shake - dt * 3f)
         when (screen) {
-            Screen.LOBBY -> presses.firstOrNull { it.bit == Proto.BTN_A }?.let { startMaze(it.slot) }
+            Screen.LOBBY -> presses.firstOrNull { it.bit == Proto.BTN_A }?.let { startGame(lastGameFocus, it.slot) }
             Screen.MAZE -> updateMaze(dt, players, presses.filter { it.bit == Proto.BTN_A }.map { it.slot })
+            Screen.BALLOONS -> updateBalloons(dt, players, presses.filter { it.bit == Proto.BTN_A }.map { it.slot })
         }
     }
 
-    /** OK on the TV remote. Returns false when there was nothing for it to do. */
+    /** OK on the TV remote (the update button is handled by the activity). */
     fun onOk(players: List<PlayerView>): Boolean {
         return when (screen) {
             Screen.LOBBY -> {
-                val first = players.firstOrNull() ?: return false
-                startMaze(first.slot)
+                val game = if (lobbyFocus == Focus.UPDATE) lastGameFocus else lobbyFocus
+                if (game == Focus.MAZE && players.isEmpty()) return false
+                startGame(game, players.firstOrNull()?.slot ?: -1)
                 true
             }
             Screen.MAZE -> {
-                advance()
+                advanceMaze()
                 true
             }
+            Screen.BALLOONS -> true
         }
     }
 
@@ -83,8 +117,21 @@ class GameController(
         if (screen == Screen.LOBBY) return false
         screen = Screen.LOBBY
         maze = null
+        balloons = null
+        birds.clear()
+        pops.clear()
+        server.setScreen(Proto.SCREEN_LOBBY)
         return true
     }
+
+    private fun startGame(game: Focus, slot: Int) {
+        when (game) {
+            Focus.BALLOONS -> startBalloons()
+            else -> if (slot >= 0) startMaze(slot)
+        }
+    }
+
+    // ---------------------------------------------------------------- Marble Maze
 
     private fun startMaze(slot: Int) {
         controllerSlot = slot
@@ -93,6 +140,8 @@ class GameController(
         allDone = false
         loadLevel()
         screen = Screen.MAZE
+        server.recalibrateAll()
+        server.setScreen(Proto.SCREEN_MAZE)
     }
 
     private fun loadLevel() {
@@ -100,7 +149,7 @@ class GameController(
         result = null
     }
 
-    private fun advance() {
+    private fun advanceMaze() {
         val g = maze ?: return
         if (g.state != MazeGame.State.DONE) return
         if (allDone) {
@@ -119,7 +168,7 @@ class GameController(
             me = players.first()
             controllerSlot = me.slot
         }
-        if (controllerSlot in aPressedBy) advance()
+        if (controllerSlot in aPressedBy) advanceMaze()
         if (me == null) return
 
         val now = System.currentTimeMillis()
@@ -149,6 +198,66 @@ class GameController(
                     sounds.ding()
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- Gubbare
+
+    private fun startBalloons() {
+        balloons = BalloonGame()
+        birds.clear()
+        pops.clear()
+        celebrateAge = -1f
+        screen = Screen.BALLOONS
+        server.recalibrateAll()
+        server.setScreen(Proto.SCREEN_BALLOONS, 0)
+    }
+
+    private fun updateBalloons(dt: Float, players: List<PlayerView>, aPressedBy: List<Int>) {
+        val g = balloons ?: return
+
+        // Birds follow each phone's tilt, a bit more sensitive than the maze and softly smoothed.
+        val live = players.filter { it.hasInput }
+        birds.keys.retainAll(live.map { it.slot }.toSet())
+        for (p in live) {
+            val tx = 960f + (p.x * 1.5f).coerceIn(-1f, 1f) * 820f
+            val ty = 560f + (p.y * 1.5f).coerceIn(-1f, 1f) * 400f
+            val b = birds.getOrPut(p.slot) { BirdState(tx, ty) }
+            if (p.paused || p.frozen) continue
+            val k = min(1f, dt * 8f)
+            val nx = b.x + (tx - b.x) * k
+            if (nx > b.x + 0.5f) b.facing = 1f else if (nx < b.x - 0.5f) b.facing = -1f
+            b.x = nx
+            b.y += (ty - b.y) * k
+        }
+
+        val events = g.update(dt, birds.map { (slot, b) -> Bird(slot, b.x, b.y) }).toMutableList()
+        for (slot in aPressedBy) {
+            val b = birds[slot]
+            events += g.popNearest(slot, b?.x ?: 960f, b?.y ?: 540f)
+        }
+
+        for (e in events) {
+            when (e) {
+                is BalloonEvent.Popped -> {
+                    pops += PopFx(e.balloon.x, e.balloon.y, e.balloon.colorIndex)
+                    sounds.pop()
+                    server.haptic(e.bySlot, 40, 180)
+                }
+                is BalloonEvent.Celebrate -> {
+                    celebrateAge = 0f
+                    sounds.melody()
+                    for (p in players) server.haptic(p.slot, 250, 255)
+                }
+            }
+        }
+        if (events.isNotEmpty()) server.setScreen(Proto.SCREEN_BALLOONS, g.popped)
+
+        for (fx in pops) fx.age += dt
+        pops.removeAll { it.age > 0.9f }
+        if (celebrateAge >= 0f) {
+            celebrateAge += dt
+            if (celebrateAge > 2.8f) celebrateAge = -1f
         }
     }
 }

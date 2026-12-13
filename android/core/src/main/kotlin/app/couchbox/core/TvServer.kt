@@ -110,6 +110,11 @@ class TvServer(
     var bindError: String? = null
         private set
 
+    /** What the TV is showing (Proto.SCREEN_*); sent to phones in STATE. */
+    @Volatile var screenId = Proto.SCREEN_LOBBY
+        private set
+    @Volatile private var stateScore = 0
+
     /** Toggled by the B button on any phone. */
     @Volatile var debugVisible = true
 
@@ -155,6 +160,7 @@ class TvServer(
                     p.pps = p.pktWindow
                     p.pktWindow = 0
                     sendPing(p)
+                    sendState(p)
                 }
             }
             for (p in players.values) updatePlayer(p, dtSec)
@@ -164,6 +170,19 @@ class TvServer(
     }
 
     fun snapshot(): List<PlayerView> = synchronized(lock) { snapshotLocked(clockMs()) }
+
+    /** Tells every phone what the TV shows now; also repeated once a second in [update]. */
+    fun setScreen(id: Int, score: Int = 0) {
+        val changed = id != screenId || score != stateScore
+        screenId = id
+        stateScore = score
+        if (changed) synchronized(lock) { for (p in players.values) sendState(p) }
+    }
+
+    /** Makes every phone's current pose the new "level" on its next packet. */
+    fun recalibrateAll() {
+        synchronized(lock) { for (p in players.values) p.needsCalibration = true }
+    }
 
     /** Button presses since the last call, oldest first. */
     fun drainPresses(): List<ButtonPress> = synchronized(lock) {
@@ -309,6 +328,7 @@ class TvServer(
             p.name = name.ifBlank { "Phone ${p.slot + 1}" }
             p.lastRxMs = clockMs()
             sendWelcome(p)
+            sendState(p)
         }
     }
 
@@ -408,6 +428,13 @@ class TvServer(
         if (length < Proto.PING_SIZE) return
         val b = Proto.packet(Proto.PONG, p.slot, nextSeq(), Proto.PING_SIZE)
         b.putInt(ping.getInt(8))
+        send(b, p.address, p.port)
+    }
+
+    private fun sendState(p: Player) {
+        val b = Proto.packet(Proto.STATE, p.slot, nextSeq(), Proto.STATE_SIZE)
+        b.put(screenId.toByte())
+        b.putInt(stateScore)
         send(b, p.address, p.port)
     }
 

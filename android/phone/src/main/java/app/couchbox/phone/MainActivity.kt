@@ -1,6 +1,8 @@
 package app.couchbox.phone
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
@@ -43,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -79,7 +85,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = BG) {
-                    if (client.state == LinkState.CONNECTED) {
+                    if (client.state == LinkState.CONNECTED && client.screenId == Proto.SCREEN_BALLOONS) {
+                        KidsPad(client)
+                    } else if (client.state == LinkState.CONNECTED) {
                         ControllerScreen(client)
                     } else {
                         ConnectScreen(
@@ -312,5 +320,53 @@ fun PadButton(label: String, color: Color, bit: Int, client: CouchClient, modifi
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = Color.White, fontSize = if (round) 40.sp else 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Gubbare's controller for small children: the whole screen is one button (A) with a
+ * big balloon on it, so there are no small buttons to press by mistake. The screen
+ * orientation is locked while it shows, so turning the phone over cannot flip the tilt.
+ */
+@Composable
+fun KidsPad(client: CouchClient) {
+    val color = PLAYER_COLORS[client.playerSlot.coerceIn(0, PLAYER_COLORS.size - 1)]
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val activity = context as? Activity
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+    }
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(color.copy(alpha = 0.22f))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        client.press(Proto.BTN_A)
+                        try {
+                            awaitRelease()
+                        } finally {
+                            pressed = false
+                            client.release(Proto.BTN_A)
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight(if (pressed) 0.78f else 0.86f)
+                .aspectRatio(1f)
+                .clip(CircleShape)
+                .background(if (pressed) color else color.copy(alpha = 0.75f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("\uD83C\uDF88", fontSize = 120.sp)
+        }
     }
 }

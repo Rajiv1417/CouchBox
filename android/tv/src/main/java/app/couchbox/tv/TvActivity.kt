@@ -96,9 +96,12 @@ class TvActivity : Activity() {
                 }
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (inLobby) {
-                controller.moveFocus()
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT -> if (inLobby) {
+                controller.moveFocus(-1)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT -> if (inLobby) {
+                controller.moveFocus(1)
                 return true
             }
             KeyEvent.KEYCODE_BACK -> if (controller.onBack()) return true

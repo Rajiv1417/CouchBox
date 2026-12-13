@@ -33,6 +33,7 @@ newest one is ignored. Gaps in `seq` are counted as dropped packets.
 | REJECT         | 0x05 | TV -> phone      | Reply to a bad HELLO          | reason u8: 1 = wrong room code, 2 = TV full                     | 9 B  |
 | REMOTE         | 0x10 | phone -> TV      | ~60 per second                | quaternion x,y,z,w 4 x f32; gyro rate x,y,z 3 x f32 (rad/s); buttons u32; 4 axes x f32 | 56 B |
 | HAPTIC         | 0x30 | TV -> phone      | Game event                    | duration u16 (ms), strength u8 (1-255)                          | 11 B |
+| STATE          | 0x31 | TV -> phone      | On join, on change, every second | screen id u8 (0 lobby, 1 Marble Maze, 2 Gubbare), score u32 | 13 B |
 | PING           | 0x40 | both ways        | Once a second                 | sender time u32 (ms)                                            | 12 B |
 | PONG           | 0x41 | both ways        | Reply to PING                 | the PING's time u32, echoed                                     | 12 B |
 
@@ -77,5 +78,6 @@ Recenter press, then pass a 3-degree dead zone and a one-euro filter.
 
 ## Coming in later milestones
 
-KEY 0x12, TEXT 0x13, POSE 0x20, STATE 0x31, LAYOUT 0x32, LAYOUT_ACK 0x33, as
-described in the design doc.
+KEY 0x12, TEXT 0x13, POSE 0x20, LAYOUT 0x32, LAYOUT_ACK 0x33, as described in
+the design doc. Until LAYOUT exists, the phone picks its screen from STATE: on
+screen 2 (Gubbare) it shows one giant button that sends A.

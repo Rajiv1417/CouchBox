@@ -4,8 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
@@ -18,6 +21,7 @@ import app.couchbox.updater.UpdateManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
@@ -70,6 +74,21 @@ class GameView(
     private val holeInside = Color.parseColor("#0B0704")
     private val goalColor = Color.parseColor("#3FD17A")
 
+    // Gubbare colours
+    private val balloonColors = intArrayOf(
+        Color.parseColor("#FF5A5F"),
+        Color.parseColor("#3FA7FF"),
+        Color.parseColor("#FFD23F"),
+        Color.parseColor("#3FD17A"),
+        Color.parseColor("#A77BFF"),
+        Color.parseColor("#FF9F43"),
+    )
+    private val skyPaint = Paint().apply {
+        shader = LinearGradient(0f, 0f, 0f, 1080f, Color.parseColor("#6EC3F4"), Color.parseColor("#D4EEFC"), Shader.TileMode.CLAMP)
+    }
+    private val oval = RectF()
+    private val path = Path()
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -91,7 +110,11 @@ class GameView(
         canvas.save()
         canvas.translate((width - 1920f * scale) / 2f, (height - 1080f * scale) / 2f)
         canvas.scale(scale, scale)
-        if (controller.screen == GameController.Screen.MAZE) drawMaze(canvas, players) else drawLobby(canvas, players)
+        when (controller.screen) {
+            GameController.Screen.MAZE -> drawMaze(canvas, players)
+            GameController.Screen.BALLOONS -> drawBalloons(canvas, players)
+            GameController.Screen.LOBBY -> drawLobby(canvas, players)
+        }
         if (lastCrash != null) drawCrash(canvas, lastCrash)
         canvas.restore()
 
@@ -169,36 +192,57 @@ class GameView(
         }
         lastUpdatePhase = phase
 
-        drawGameCard(canvas, players)
+        drawMazeCard(canvas, players)
+        drawBalloonCard(canvas, players)
         drawUpdateButton(canvas)
         if (server.debugVisible) drawDebug(canvas, players)
     }
 
     // ------------------------------------------------------------ lobby game card
 
-    private fun drawGameCard(canvas: Canvas, players: List<PlayerView>) {
+    private fun cardBase(canvas: Canvas, top: Float): Float {
         val left = 640f
-        val top = 40f
         fill.color = Color.parseColor("#232733")
         fill.alpha = 235
-        canvas.drawRoundRect(left, top, left + 660f, top + 190f, 22f, 22f, fill)
-        fill.color = wood
+        canvas.drawRoundRect(left, top, left + 660f, top + 160f, 22f, 22f, fill)
         fill.alpha = 255
-        canvas.drawRoundRect(left + 24f, top + 30f, left + 154f, top + 160f, 16f, 16f, fill)
-        fill.color = holeInside
-        canvas.drawCircle(left + 118f, top + 122f, 16f, fill)
-        fill.color = Color.parseColor("#D9DDE4")
-        canvas.drawCircle(left + 66f, top + 72f, 18f, fill)
-        label(canvas, "Marble Maze", left + 180f, top + 70f, 40f, ink, b = true)
-        label(canvas, "${Levels.all.size} levels  ·  tilt the board, dodge the holes", left + 180f, top + 112f, 24f, quiet)
-        val focused = controller.lobbyFocus == GameController.Focus.GAME
-        if (players.isEmpty()) {
-            label(canvas, "Connect a phone to play", left + 180f, top + 158f, 26f, quiet)
-        } else {
-            val hint = if (focused) "Press A on the phone or OK on the remote" else "Press A on your phone to play"
-            label(canvas, hint, left + 180f, top + 158f, 26f, accent, b = true)
+        return left
+    }
+
+    private fun cardText(canvas: Canvas, left: Float, top: Float, title: String, sub: String, focus: GameController.Focus, players: List<PlayerView>, needsPhone: Boolean) {
+        label(canvas, title, left + 170f, top + 58f, 38f, ink, b = true)
+        label(canvas, sub, left + 170f, top + 96f, 23f, quiet)
+        val focused = controller.lobbyFocus == focus
+        val hint = when {
+            needsPhone && players.isEmpty() -> "Connect a phone to play"
+            focused -> "Press A on the phone or OK on the remote"
+            else -> "Arrow keys to choose"
         }
-        if (focused) focusRing(canvas, left, top, left + 660f, top + 190f, 22f)
+        label(canvas, hint, left + 170f, top + 136f, 24f, if (focused && !(needsPhone && players.isEmpty())) accent else quiet, b = focused)
+        if (focused) focusRing(canvas, left, top, left + 660f, top + 160f, 22f)
+    }
+
+    private fun drawMazeCard(canvas: Canvas, players: List<PlayerView>) {
+        val top = 40f
+        val left = cardBase(canvas, top)
+        fill.color = wood
+        canvas.drawRoundRect(left + 22f, top + 22f, left + 138f, top + 138f, 16f, 16f, fill)
+        fill.color = holeInside
+        canvas.drawCircle(left + 104f, top + 104f, 15f, fill)
+        fill.color = Color.parseColor("#D9DDE4")
+        canvas.drawCircle(left + 58f, top + 60f, 17f, fill)
+        cardText(canvas, left, top, "Marble Maze", "${Levels.all.size} levels  ·  tilt the board, dodge the holes", GameController.Focus.MAZE, players, needsPhone = true)
+    }
+
+    private fun drawBalloonCard(canvas: Canvas, players: List<PlayerView>) {
+        val top = 216f
+        val left = cardBase(canvas, top)
+        fill.color = Color.parseColor("#9ED8F7")
+        canvas.drawRoundRect(left + 22f, top + 22f, left + 138f, top + 138f, 16f, 16f, fill)
+        drawBalloonShape(canvas, left + 56f, top + 66f, 24f, balloonColors[0], 0f)
+        drawBalloonShape(canvas, left + 102f, top + 56f, 22f, balloonColors[2], 0f)
+        drawBalloonShape(canvas, left + 84f, top + 98f, 20f, balloonColors[1], 0f)
+        cardText(canvas, left, top, "Gubbare", "For little ones  ·  fly the bird, pop balloons", GameController.Focus.BALLOONS, players, needsPhone = false)
     }
 
     private fun focusRing(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
@@ -216,8 +260,8 @@ class GameView(
     private fun drawUpdateButton(canvas: Canvas) {
         val left = 640f
         val right = 1300f
-        val top = 258f
-        val bottom = 330f
+        val top = 404f
+        val bottom = 470f
         val cur = updates.currentBuild
         val latest = updates.latestBuild
         val checked = if (updates.lastCheckMs > 0) "checked ${clockFormat.format(Date(updates.lastCheckMs))}" else "not checked yet"
@@ -239,16 +283,16 @@ class GameView(
         }
         fill.color = if (primary) accent else Color.parseColor("#232733")
         fill.alpha = 255
-        canvas.drawRoundRect(left, top, right, bottom, 36f, 36f, fill)
+        canvas.drawRoundRect(left, top, right, bottom, 33f, 33f, fill)
         val p = bold
-        p.textSize = 30f
-        label(canvas, title, (left + right) / 2f - p.measureText(title) / 2f, top + 47f, 30f, if (primary) bg else ink, b = true)
-        if (controller.lobbyFocus == GameController.Focus.UPDATE) focusRing(canvas, left, top, right, bottom, 36f)
+        p.textSize = 28f
+        label(canvas, title, (left + right) / 2f - p.measureText(title) / 2f, top + 43f, 28f, if (primary) bg else ink, b = true)
+        if (controller.lobbyFocus == GameController.Focus.UPDATE) focusRing(canvas, left, top, right, bottom, 33f)
         text.textSize = 22f
-        label(canvas, status, (left + right) / 2f - text.measureText(status) / 2f, bottom + 38f, 22f, quiet)
+        label(canvas, status, (left + right) / 2f - text.measureText(status) / 2f, bottom + 34f, 22f, quiet)
         text.textSize = 20f
         val keys = "Arrow keys: move  ·  OK: select"
-        label(canvas, keys, (left + right) / 2f - text.measureText(keys) / 2f, bottom + 68f, 20f, Color.argb(140, 138, 144, 160))
+        label(canvas, keys, (left + right) / 2f - text.measureText(keys) / 2f, bottom + 62f, 20f, Color.argb(140, 138, 144, 160))
     }
 
     // ------------------------------------------------------------ Marble Maze
@@ -405,6 +449,179 @@ class GameView(
         }
     }
 
+    // ------------------------------------------------------------ Gubbare
+
+    /** A balloon: body, shine, knot and a swaying string. */
+    private fun drawBalloonShape(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, sway: Float) {
+        // string
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = maxOf(2f, r * 0.05f)
+        fill.color = Color.argb(150, 80, 80, 90)
+        path.reset()
+        path.moveTo(x, y + r * 1.08f)
+        path.quadTo(x + sway * r * 0.4f, y + r * 1.7f, x - sway * r * 0.2f, y + r * 2.4f)
+        canvas.drawPath(path, fill)
+        fill.style = Paint.Style.FILL
+        // knot
+        fill.color = color
+        path.reset()
+        path.moveTo(x, y + r * 0.98f)
+        path.lineTo(x - r * 0.14f, y + r * 1.14f)
+        path.lineTo(x + r * 0.14f, y + r * 1.14f)
+        path.close()
+        canvas.drawPath(path, fill)
+        // body
+        oval.set(x - r * 0.86f, y - r, x + r * 0.86f, y + r)
+        canvas.drawOval(oval, fill)
+        // shine
+        fill.color = Color.argb(110, 255, 255, 255)
+        oval.set(x - r * 0.52f, y - r * 0.68f, x - r * 0.16f, y - r * 0.12f)
+        canvas.drawOval(oval, fill)
+    }
+
+    private fun drawBird(canvas: Canvas, b: GameController.BirdState, color: Int) {
+        val r = 60f
+        canvas.save()
+        canvas.translate(b.x, b.y)
+        canvas.scale(b.facing, 1f)
+        // shadow-free, friendly round bird
+        fill.color = color
+        canvas.drawCircle(0f, 0f, r, fill)
+        fill.color = Color.argb(90, 255, 255, 255)
+        canvas.drawCircle(6f, 18f, r * 0.55f, fill)
+        // flapping wing
+        val flap = sin(clock * 14f) * 0.5f + 0.5f
+        fill.color = Color.argb(255, (Color.red(color) * 0.8f).toInt(), (Color.green(color) * 0.8f).toInt(), (Color.blue(color) * 0.8f).toInt())
+        oval.set(-r * 0.75f, -r * 0.15f - flap * 22f, r * 0.05f, r * 0.35f - flap * 10f)
+        canvas.drawOval(oval, fill)
+        // eye
+        fill.color = Color.WHITE
+        canvas.drawCircle(r * 0.32f, -r * 0.25f, r * 0.24f, fill)
+        fill.color = Color.parseColor("#1B1B1F")
+        canvas.drawCircle(r * 0.38f, -r * 0.25f, r * 0.12f, fill)
+        // beak
+        fill.color = Color.parseColor("#FF9F1C")
+        path.reset()
+        path.moveTo(r * 0.82f, -r * 0.08f)
+        path.lineTo(r * 1.22f, r * 0.06f)
+        path.lineTo(r * 0.82f, r * 0.2f)
+        path.close()
+        canvas.drawPath(path, fill)
+        canvas.restore()
+    }
+
+    private fun drawStar(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        path.reset()
+        for (i in 0 until 10) {
+            val a = -Math.PI / 2 + i * Math.PI / 5
+            val rr = if (i % 2 == 0) r else r * 0.45f
+            val px = cx + (cos(a) * rr).toFloat()
+            val py = cy + (sin(a) * rr).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        fill.color = color
+        canvas.drawPath(path, fill)
+    }
+
+    private fun drawBalloons(canvas: Canvas, players: List<PlayerView>) {
+        val g = controller.balloons ?: return
+
+        // Sky, sun, drifting clouds, grass.
+        canvas.drawRect(0f, 0f, 1920f, 1080f, skyPaint)
+        fill.color = Color.argb(70, 255, 230, 120)
+        canvas.drawCircle(1720f, 170f, 120f, fill)
+        fill.color = Color.parseColor("#FFD84D")
+        canvas.drawCircle(1720f, 170f, 78f, fill)
+        fill.color = Color.argb(230, 255, 255, 255)
+        for (i in 0 until 4) {
+            val span = 2320f
+            val cx = ((i * 610f + clock * (14f + i * 5f)) % span) - 200f
+            val cy = 150f + (i % 2) * 140f
+            canvas.drawCircle(cx, cy, 52f, fill)
+            canvas.drawCircle(cx + 58f, cy - 22f, 64f, fill)
+            canvas.drawCircle(cx + 124f, cy, 50f, fill)
+            canvas.drawRoundRect(cx - 40f, cy, cx + 160f, cy + 46f, 23f, 23f, fill)
+        }
+        fill.color = Color.parseColor("#7CCB55")
+        oval.set(-200f, 990f, 900f, 1240f)
+        canvas.drawOval(oval, fill)
+        oval.set(700f, 1000f, 2150f, 1260f)
+        canvas.drawOval(oval, fill)
+        fill.color = Color.parseColor("#62B544")
+        canvas.drawRect(0f, 1050f, 1920f, 1080f, fill)
+
+        // Balloons.
+        for (b in g.balloons) {
+            drawBalloonShape(canvas, b.x, b.y, b.radius, balloonColors[b.colorIndex % balloonColors.size], sin(clock * 1.3f + b.swayPhase))
+        }
+
+        // Pops: a ring and confetti flying out.
+        for (fx in controller.pops) {
+            val t = fx.age
+            val a = ((1f - t / 0.9f) * 255).toInt().coerceIn(0, 255)
+            val col = balloonColors[fx.colorIndex % balloonColors.size]
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 8f
+            fill.color = col
+            fill.alpha = a
+            canvas.drawCircle(fx.x, fx.y, 40f + t * 220f, fill)
+            fill.style = Paint.Style.FILL
+            for (i in 0 until 12) {
+                val ang = i * Math.PI / 6 + fx.colorIndex
+                val d = t * 380f
+                val px = fx.x + (cos(ang) * d).toFloat()
+                val py = fx.y + (sin(ang) * d).toFloat() + t * t * 500f
+                fill.color = balloonColors[(i + fx.colorIndex) % balloonColors.size]
+                fill.alpha = a
+                canvas.drawRect(px - 7f, py - 7f, px + 7f, py + 7f, fill)
+            }
+            fill.alpha = 255
+        }
+
+        // Birds, one per phone.
+        for ((slot, b) in controller.birds) drawBird(canvas, b, colors[slot % colors.size])
+
+        // Score: a big star and a number, no reading needed.
+        val score = g.popped.toString()
+        bold.textSize = 80f
+        val scoreW = bold.measureText(score)
+        val pillW = 130f + scoreW + 40f
+        val pillL = 960f - pillW / 2f
+        fill.color = Color.argb(215, 255, 255, 255)
+        canvas.drawRoundRect(pillL, 30f, pillL + pillW, 152f, 61f, 61f, fill)
+        drawStar(canvas, pillL + 72f, 92f, 50f, Color.parseColor("#FFC531"))
+        label(canvas, score, pillL + 135f, 120f, 80f, Color.parseColor("#1F3A5F"), b = true)
+
+        // Shabash! every ten balloons, with confetti rain.
+        val age = controller.celebrateAge
+        if (age >= 0f) {
+            for (i in 0 until 90) {
+                val px = (i * 211f + 37f) % 1920f + sin(age * 3f + i) * 30f
+                val py = ((i * 97f) % 500f) - 300f + age * 520f
+                fill.color = balloonColors[i % balloonColors.size]
+                canvas.save()
+                canvas.rotate(age * 200f + i * 23f, px, py)
+                canvas.drawRect(px - 9f, py - 5f, px + 9f, py + 5f, fill)
+                canvas.restore()
+            }
+            val pop = if (age < 0.35f) age / 0.35f else 1f
+            val size = 120f * (0.6f + 0.4f * pop)
+            bold.textSize = size
+            val msg = "Shabash!"
+            val w = bold.measureText(msg)
+            label(canvas, msg, 960f - w / 2f + 5f, 520f + 6f, size, Color.argb(90, 0, 0, 0), b = true)
+            label(canvas, msg, 960f - w / 2f, 520f, size, Color.parseColor("#FF5A5F"), b = true)
+        }
+
+        if (players.none { it.hasInput }) {
+            bold.textSize = 34f
+            val msg = "Connect a phone to fly the bird"
+            label(canvas, msg, 960f - bold.measureText(msg) / 2f, 1010f, 34f, Color.parseColor("#1F3A5F"), b = true)
+        }
+        label(canvas, "Back: lobby", 40f, 1050f, 22f, Color.argb(150, 20, 50, 80))
+    }
+
     private fun overlay(canvas: Canvas, title: String, line: String, hint: String?) {
         fill.color = Color.argb(185, 10, 12, 16)
         canvas.drawRoundRect(560f, 420f, 1360f, if (hint != null) 690f else 640f, 28f, 28f, fill)
@@ -415,7 +632,7 @@ class GameView(
 
     private fun drawCrash(canvas: Canvas, crash: String) {
         val lines = crash.lines().take(9)
-        val top = 470f
+        val top = 620f
         fill.color = Color.argb(200, 60, 0, 0)
         canvas.drawRect(1100f, top, 1880f, top + 40f + lines.size * 28f, fill)
         label(canvas, "Last run crashed. Please send a photo of this:", 1115f, top + 30f, 22f, colors[0], b = true)

@@ -67,6 +67,9 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         private set
     var pingMs by mutableIntStateOf(-1)
         private set
+    /** What the TV is showing (Proto.SCREEN_*), from STATE; picks the controller layout. */
+    var screenId by mutableIntStateOf(Proto.SCREEN_LOBBY)
+        private set
     val found = mutableStateListOf<FoundTv>()
 
     private val receiver = Thread {
@@ -163,6 +166,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         state = LinkState.IDLE
         statusText = ""
         pingMs = -1
+        screenId = Proto.SCREEN_LOBBY
     }
 
     fun press(bit: Int) {
@@ -208,6 +212,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                     state = LinkState.LOST
                     statusText = "Lost the TV. Check the Wi-Fi and connect again."
                     pingMs = -1
+                    screenId = Proto.SCREEN_LOBBY
                 }
                 return
             }
@@ -306,6 +311,11 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                 val now = SystemClock.elapsedRealtime() and 0xFFFFFFFFL
                 val rtt = now - sent
                 if (rtt in 0L..4_999L) main.post { pingMs = rtt.toInt() }
+            }
+            Proto.STATE -> {
+                if (!fromTv || pkt.length < Proto.STATE_SIZE) return
+                val id = b.get(8).toInt() and 0xFF
+                main.post { screenId = id }
             }
             Proto.HAPTIC -> {
                 if (!fromTv || pkt.length < 11) return

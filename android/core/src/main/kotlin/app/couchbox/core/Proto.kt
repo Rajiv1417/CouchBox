@@ -37,6 +37,12 @@ object Proto {
     const val REMOTE_SIZE = 56
     const val HAPTIC_SIZE = 11
     const val PING_SIZE = 12
+    const val STATE_SIZE = 13
+
+    /** STATE screen ids: what the TV is showing, so the phone can pick its layout. */
+    const val SCREEN_LOBBY = 0
+    const val SCREEN_MAZE = 1
+    const val SCREEN_BALLOONS = 2
 
     /** A little-endian buffer of [size] bytes with the 8-byte header already written. */
     fun packet(type: Int, player: Int, seq: Int, size: Int): ByteBuffer {

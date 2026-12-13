@@ -23,6 +23,12 @@ native Kotlin. The Godot version is in the git history.
    Walls thud on the TV and buzz the phone. Press **A** in the lobby to start, **A** after a level for the next one,
    **Back** on the TV remote for the lobby. **Pause** and **Recenter** work mid-level.
 
+3. **Gubbare** (for little ones): balloons float up a sunny sky; each phone flies a bird, touching a balloon pops it,
+   and any tap on the phone pops the nearest one. No timer, no way to lose, "Shabash!" every 10 balloons.
+   While it runs the phone shows one giant balloon button instead of the normal controls.
+
+In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare and the update button; OK or A starts.
+
 **Milestone 2 passes when** two family members finish level 1 without help, Recenter works mid-level,
 and the TV holds a steady 60 fps (shown in the debug line, toggled with **B**).
 
