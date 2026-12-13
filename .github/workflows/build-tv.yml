@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "tv-game/**"
+      - "tools/**"
       - ".github/workflows/build-tv.yml"
   workflow_dispatch:
 
@@ -84,3 +85,21 @@ jobs:
           name: couchbox-tv-debug
           path: build/couchbox-tv-debug.apk
           if-no-files-found: error
+
+      - name: Smoke test with a fake phone
+        run: |
+          COUCHBOX_ROOM_CODE=4242 timeout 60 godot --headless --path tv-game > tv-run.log 2>&1 &
+          sleep 3
+          status=0
+          python3 tools/fake_phone.py 127.0.0.1 4242 || status=$?
+          kill %1 2>/dev/null || true
+          sleep 1
+          echo "----- TV app output -----"
+          tail -n 80 tv-run.log
+          if grep -qE "SCRIPT ERROR|Parse Error" tv-run.log; then
+            grep -E -A3 "SCRIPT ERROR|Parse Error" tv-run.log | head -n 30 | while IFS= read -r line; do
+              echo "::error title=TV script::${line}"
+            done
+            exit 1
+          fi
+          exit $status

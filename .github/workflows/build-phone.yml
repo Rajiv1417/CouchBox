@@ -28,7 +28,14 @@ jobs:
       - name: Build debug APK
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          for attempt in 1 2; do
+            if gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log; then
+              exit 0
+            fi
+            echo "Build attempt ${attempt} failed"
+            sleep 20
+          done
+          exit 1
 
       - name: Show build errors as annotations
         if: failure()

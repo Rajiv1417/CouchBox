@@ -51,8 +51,12 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	randomize()
 	room_code = randi_range(1000, 9999)
+	var fixed_code := OS.get_environment("COUCHBOX_ROOM_CODE")
+	if fixed_code.is_valid_int():
+		room_code = fixed_code.to_int()   # used by the CI smoke test
 	local_ip = _find_local_ip()
 	bind_error = udp.bind(PORT, "*")
+	print("CouchBox TV ready: port %d, room code %d, bind %s" % [PORT, room_code, error_string(bind_error)])
 
 
 func _find_local_ip() -> String:
