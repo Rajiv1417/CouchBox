@@ -1,0 +1,250 @@
+package app.couchbox.phone
+
+import android.content.Context
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val BG = Color(0xFF14161C)
+private val PANEL = Color(0xFF232733)
+private val INK = Color(0xFFE8EAF0)
+private val QUIET = Color(0xFFB0B6C3)
+private val ACCENT = Color(0xFFFFD23F)
+private val GREY = Color(0xFF8A90A0)
+private val PLAYER_COLORS = listOf(Color(0xFFFF5A5F), Color(0xFF3FA7FF), Color(0xFFFFD23F), Color(0xFF3FD17A))
+
+class MainActivity : ComponentActivity() {
+    private lateinit var motion: MotionInput
+    private lateinit var client: CouchClient
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        motion = MotionInput(this)
+        client = CouchClient(this, motion)
+        val prefs = getSharedPreferences("couchbox", Context.MODE_PRIVATE)
+        val savedIp = prefs.getString("ip", "") ?: ""
+        val savedCode = prefs.getString("code", "") ?: ""
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = BG) {
+                    if (client.state == LinkState.CONNECTED) {
+                        ControllerScreen(client)
+                    } else {
+                        ConnectScreen(client, motion.hasRotation, savedIp, savedCode) { ip, code ->
+                            prefs.edit().putString("ip", ip).putString("code", code).apply()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        motion.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        motion.stop()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        client.close()
+    }
+}
+
+@Composable
+fun ConnectScreen(
+    client: CouchClient,
+    hasMotion: Boolean,
+    savedIp: String,
+    savedCode: String,
+    onSave: (String, String) -> Unit,
+) {
+    var ip by remember { mutableStateOf(savedIp) }
+    var code by remember { mutableStateOf(savedCode) }
+    val busy = client.state == LinkState.CONNECTING
+
+    Row(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(32.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text("CouchBox", color = INK, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Keep the phone on the same Wi-Fi as the TV, and open CouchBox on the TV to see its room code.",
+                color = QUIET,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = { client.discover() }, enabled = !busy) { Text("Find TV") }
+            Spacer(Modifier.height(10.dp))
+            for (tv in client.found) {
+                Text(
+                    text = "${tv.name}  ·  ${tv.address}",
+                    color = INK,
+                    fontSize = 16.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (tv.address == ip) PANEL.copy(alpha = 1f) else PANEL.copy(alpha = 0.6f))
+                        .clickable { ip = tv.address }
+                        .padding(14.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            if (!hasMotion) {
+                Spacer(Modifier.height(10.dp))
+                Text("This phone has no orientation sensor, so tilt will not work.", color = PLAYER_COLORS[0], fontSize = 14.sp)
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            OutlinedTextField(
+                value = ip,
+                onValueChange = { ip = it.trim() },
+                label = { Text("TV address") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = code,
+                onValueChange = { v -> code = v.filter { it.isDigit() }.take(4) },
+                label = { Text("Room code") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    onSave(ip, code)
+                    client.connect(ip, code.toIntOrNull() ?: 0)
+                },
+                enabled = !busy && ip.isNotBlank() && code.length == 4,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (busy) "Connecting..." else "Connect")
+            }
+            Spacer(Modifier.height(10.dp))
+            if (client.statusText.isNotEmpty()) {
+                Text(client.statusText, color = ACCENT, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun ControllerScreen(client: CouchClient) {
+    val color = PLAYER_COLORS[client.playerSlot.coerceIn(0, PLAYER_COLORS.size - 1)]
+    Box(modifier = Modifier.fillMaxSize().background(color.copy(alpha = 0.16f))) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Player ${client.playerSlot + 1}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(18.dp))
+            Text(
+                if (client.pingMs >= 0) "Ping ${client.pingMs} ms" else "Ping ...",
+                color = INK,
+                fontSize = 16.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { client.disconnect() }) { Text("Disconnect", color = INK) }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 64.dp, bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PadButton("A", color, Proto.BTN_A, client, Modifier.size(150.dp), round = true)
+            Spacer(Modifier.weight(1f))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                PadButton("Recenter", GREY, Proto.BTN_RECENTER, client, Modifier.size(width = 170.dp, height = 60.dp), round = false)
+                PadButton("Pause", GREY, Proto.BTN_PAUSE, client, Modifier.size(width = 170.dp, height = 60.dp), round = false)
+                Text("Tilt the phone to move your dot", color = QUIET, fontSize = 13.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            PadButton("B", color, Proto.BTN_B, client, Modifier.size(150.dp), round = true)
+        }
+    }
+}
+
+@Composable
+fun PadButton(label: String, color: Color, bit: Int, client: CouchClient, modifier: Modifier, round: Boolean) {
+    var pressed by remember { mutableStateOf(false) }
+    val shape = if (round) CircleShape else RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (pressed) color else color.copy(alpha = 0.5f))
+            .pointerInput(bit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        client.press(bit)
+                        try {
+                            awaitRelease()
+                        } finally {
+                            pressed = false
+                            client.release(bit)
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = if (round) 40.sp else 20.sp, fontWeight = FontWeight.Bold)
+    }
+}

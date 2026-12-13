@@ -1,0 +1,86 @@
+name: Build TV app
+
+on:
+  push:
+    paths:
+      - "tv-game/**"
+      - ".github/workflows/build-tv.yml"
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.6.3"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot and export templates
+        run: |
+          set -e
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "${base}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          curl -fsSL -o templates.tpz "${base}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          godot --version
+
+      - name: Configure Android export
+        run: |
+          set -e
+          keytool -genkeypair -keystore "$HOME/debug.keystore" -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          minor="$(echo "$GODOT_VERSION" | cut -d. -f1,2)"
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-${minor}.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          sed -i 's/^ *//' "$HOME/.config/godot/editor_settings-${minor}.tres"
+          cat "$HOME/.config/godot/editor_settings-${minor}.tres"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: godot --headless --path tv-game --import 2>&1 | tail -n 40 || true
+
+      - name: Export Android TV APK
+        run: |
+          set -o pipefail
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          godot --headless --path tv-game --export-debug "Android TV" "$GITHUB_WORKSPACE/build/couchbox-tv-debug.apk" 2>&1 | tee export.log
+          test -f "$GITHUB_WORKSPACE/build/couchbox-tv-debug.apk"
+          ls -la "$GITHUB_WORKSPACE/build"
+
+      - name: Show export errors as annotations
+        if: failure()
+        run: |
+          if [ -f export.log ]; then
+            grep -iE "error|failed|cannot|invalid|missing" export.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Godot export::${line}"
+            done
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-tv-debug
+          path: build/couchbox-tv-debug.apk
+          if-no-files-found: error
