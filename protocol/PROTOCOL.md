@@ -1,7 +1,8 @@
 # CouchBox protocol
 
 Phones and the TV talk over plain UDP on the home Wi-Fi. This file is the
-source of truth for the byte layouts; both apps follow it.
+source of truth for the byte layouts; both apps follow it. The Kotlin
+implementation lives in `android/core` (`Proto.kt`, `TvServer.kt`, `Tilt.kt`).
 
 - TV listens on **UDP port 47800**.
 - All numbers are **little-endian**. Floats are IEEE 754 32-bit.

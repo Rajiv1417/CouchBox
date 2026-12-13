@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV home-screen banner, 320x180. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#14161C"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#3FA7FF"
+        android:pathData="M84,70h152a14,14 0,0 1,14 14v22h-180v-22a14,14 0,0 1,14 -14z" />
+    <path
+        android:fillColor="#FF5A5F"
+        android:pathData="M58,82h26v52h-26z" />
+    <path
+        android:fillColor="#FF5A5F"
+        android:pathData="M236,82h26v52h-26z" />
+    <path
+        android:fillColor="#FFD23F"
+        android:pathData="M84,106h152v24h-152z" />
+    <path
+        android:fillColor="#3FD17A"
+        android:pathData="M160,30m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+</vector>

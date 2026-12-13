@@ -1,0 +1,82 @@
+name: Build Android apps
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - "tools/**"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Test core, build phone and TV APKs
+        run: |
+          set -o pipefail
+          for attempt in 1 2; do
+            if gradle :core:test :phone:assembleDebug :tv:assembleDebug --stacktrace 2>&1 | tee build.log; then
+              exit 0
+            fi
+            echo "Build attempt ${attempt} failed"
+            sleep 20
+          done
+          exit 1
+
+      - name: Show build errors as annotations
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            grep -E "^e: |error:|FAILED|What went wrong|Could not|AssertionError|expected" build.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Build::${line}"
+            done
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-phone-debug
+          path: android/phone/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-tv-debug
+          path: android/tv/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Smoke test, fake phone against the TV server
+        run: |
+          gradle -q :core:headlessTv --args="4242" > tv-run.log 2>&1 &
+          for i in $(seq 1 120); do
+            grep -q "CouchBox TV ready" tv-run.log 2>/dev/null && break
+            sleep 1
+          done
+          status=0
+          python3 ../tools/fake_phone.py 127.0.0.1 4242 || status=$?
+          sleep 2
+          echo "----- TV server output -----"
+          tail -n 40 tv-run.log
+          last="$(grep '^PLAYER 1 ' tv-run.log | tail -n 1)"
+          roll="$(echo "$last" | sed -n 's/.*roll=\([-0-9.]*\).*/\1/p')"
+          echo "Last tilt report: ${last}"
+          if [ -z "$roll" ] || ! awk -v r="$roll" 'BEGIN { exit !(r > 12 && r < 20) }'; then
+            echo "::error title=Tilt direction::expected roll near +17, got '${roll}'"
+            status=1
+          fi
+          kill %1 2>/dev/null || true
+          exit $status

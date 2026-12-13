@@ -1,0 +1,330 @@
+package app.couchbox.phone
+
+import android.content.Context
+import app.couchbox.core.Proto
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+data class FoundTv(val name: String, val address: String)
+
+enum class LinkState { IDLE, CONNECTING, CONNECTED, LOST }
+
+/**
+ * UDP link to the CouchBox TV app: discovery, join, REMOTE packets at ~60 Hz, ping.
+ * Network work runs on background threads; UI state changes are posted to the main thread.
+ */
+class CouchClient(context: Context, private val motion: MotionInput) {
+    private val appContext = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val socket = DatagramSocket().apply { broadcast = true }
+    private val seq = AtomicInteger(0)
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    private val vibrator: Vibrator? =
+        if (Build.VERSION.SDK_INT >= 31) {
+            (appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+
+    @Volatile private var running = true
+    @Volatile private var tvAddress: InetAddress? = null
+    @Volatile private var roomCode = 0
+    @Volatile private var slot = 0
+    @Volatile private var connected = false
+    @Volatile private var lastRxMs = 0L
+    @Volatile private var helloDeadline = 0L
+    @Volatile private var buttons = 0
+    private var lastHelloMs = 0L
+    private var lastPingMs = 0L
+
+    // UI state, written on the main thread only.
+    var state by mutableStateOf(LinkState.IDLE)
+        private set
+    var statusText by mutableStateOf("")
+        private set
+    var playerSlot by mutableIntStateOf(0)
+        private set
+    var pingMs by mutableIntStateOf(-1)
+        private set
+    val found = mutableStateListOf<FoundTv>()
+
+    private val receiver = Thread {
+        val buf = ByteArray(1500)
+        while (running) {
+            try {
+                val pkt = DatagramPacket(buf, buf.size)
+                socket.receive(pkt)
+                handle(pkt)
+            } catch (e: Exception) {
+                if (!running) break
+            }
+        }
+    }
+
+    init {
+        receiver.isDaemon = true
+        receiver.name = "couchbox-rx"
+        receiver.start()
+        scheduler.scheduleAtFixedRate({ tick() }, 0, 16_667, TimeUnit.MICROSECONDS)
+    }
+
+    // ------------------------------------------------------------ public API (main thread)
+
+    fun discover() {
+        found.clear()
+        statusText = "Looking for TVs..."
+        Thread {
+            val targets = broadcastAddresses()
+            repeat(3) {
+                for (addr in targets) {
+                    try {
+                        send(Proto.packet(Proto.DISCOVER, 0, seq.incrementAndGet(), 8), addr)
+                    } catch (e: Exception) {
+                        // Some interfaces refuse broadcast; the others may still work.
+                    }
+                }
+                Thread.sleep(200)
+            }
+            Thread.sleep(800)
+            main.post {
+                statusText = if (found.isEmpty()) {
+                    "No TV found. Type the TV address shown on the TV screen."
+                } else {
+                    ""
+                }
+            }
+        }.start()
+    }
+
+    fun connect(address: String, code: Int) {
+        state = LinkState.CONNECTING
+        statusText = "Connecting..."
+        Thread {
+            try {
+                val addr = InetAddress.getByName(address.trim())
+                roomCode = code
+                connected = false
+                lastHelloMs = 0L
+                helloDeadline = SystemClock.elapsedRealtime() + 5_000
+                tvAddress = addr
+            } catch (e: Exception) {
+                main.post {
+                    state = LinkState.IDLE
+                    statusText = "That TV address doesn't look right."
+                }
+            }
+        }.start()
+    }
+
+    fun disconnect() {
+        tvAddress = null
+        connected = false
+        state = LinkState.IDLE
+        statusText = ""
+        pingMs = -1
+    }
+
+    fun press(bit: Int) {
+        synchronized(this) { buttons = buttons or bit }
+        vibrate(12, 90)
+    }
+
+    fun release(bit: Int) {
+        synchronized(this) { buttons = buttons and bit.inv() }
+    }
+
+    fun close() {
+        running = false
+        scheduler.shutdownNow()
+        socket.close()
+    }
+
+    // ------------------------------------------------------------ sending (scheduler thread)
+
+    private fun tick() {
+        try {
+            val tv = tvAddress ?: return
+            val now = SystemClock.elapsedRealtime()
+            if (!connected) {
+                if (now > helloDeadline) {
+                    tvAddress = null
+                    main.post {
+                        state = LinkState.IDLE
+                        statusText = "No answer from the TV. Check the address, and that the phone and TV are on the same Wi-Fi."
+                    }
+                    return
+                }
+                if (now - lastHelloMs >= 250) {
+                    sendHello(tv)
+                    lastHelloMs = now
+                }
+                return
+            }
+            if (now - lastRxMs > 3_000) {
+                connected = false
+                tvAddress = null
+                main.post {
+                    state = LinkState.LOST
+                    statusText = "Lost the TV. Check the Wi-Fi and connect again."
+                    pingMs = -1
+                }
+                return
+            }
+            sendRemote(tv)
+            if (now - lastPingMs >= 1_000) {
+                sendPing(tv)
+                lastPingMs = now
+            }
+        } catch (e: Exception) {
+            // Keep ticking; a single failed send must not stop the controller.
+        }
+    }
+
+    private fun send(buf: ByteBuffer, to: InetAddress) {
+        val bytes = buf.array()
+        socket.send(DatagramPacket(bytes, bytes.size, to, Proto.PORT))
+    }
+
+    private fun sendHello(tv: InetAddress) {
+        val b = Proto.packet(Proto.HELLO, 0, seq.incrementAndGet(), 29)
+        b.putInt(roomCode)
+        Proto.putName(b, deviceName(), 16)
+        b.put(Proto.MODE_GYRO_REMOTE.toByte())
+        send(b, tv)
+    }
+
+    private fun sendRemote(tv: InetAddress) {
+        val q = motion.quaternion()
+        val g = motion.gyro()
+        val b = Proto.packet(Proto.REMOTE, slot, seq.incrementAndGet(), 56)
+        b.putFloat(q[0]); b.putFloat(q[1]); b.putFloat(q[2]); b.putFloat(q[3])
+        b.putFloat(g[0]); b.putFloat(g[1]); b.putFloat(g[2])
+        b.putInt(buttons)
+        repeat(4) { b.putFloat(0f) }
+        send(b, tv)
+    }
+
+    private fun sendPing(tv: InetAddress) {
+        val b = Proto.packet(Proto.PING, slot, seq.incrementAndGet(), 12)
+        b.putInt((SystemClock.elapsedRealtime() and 0xFFFFFFFFL).toInt())
+        send(b, tv)
+    }
+
+    // ------------------------------------------------------------ receiving (receiver thread)
+
+    private fun handle(pkt: DatagramPacket) {
+        if (pkt.length < 8) return
+        val data = pkt.data
+        val b = ByteBuffer.wrap(data, 0, pkt.length).order(ByteOrder.LITTLE_ENDIAN)
+        if (b.get(0).toInt() != Proto.VERSION) return
+        val type = b.get(1).toInt() and 0xFF
+        val fromTv = pkt.address == tvAddress
+        if (fromTv) lastRxMs = SystemClock.elapsedRealtime()
+
+        when (type) {
+            Proto.DISCOVER_REPLY -> {
+                val name = Proto.readName(data, 8, 16, pkt.length).ifBlank { "CouchBox TV" }
+                val addr = pkt.address.hostAddress ?: return
+                main.post { if (found.none { it.address == addr }) found.add(FoundTv(name, addr)) }
+            }
+            Proto.WELCOME -> {
+                if (!fromTv || pkt.length < 10) return
+                slot = b.get(8).toInt() and 0xFF
+                connected = true
+                lastPingMs = 0L
+                val s = slot
+                main.post {
+                    playerSlot = s
+                    state = LinkState.CONNECTED
+                    statusText = ""
+                }
+            }
+            Proto.REJECT -> {
+                if (!fromTv) return
+                val reason = if (pkt.length >= 9) b.get(8).toInt() else 0
+                tvAddress = null
+                connected = false
+                main.post {
+                    state = LinkState.IDLE
+                    statusText = when (reason) {
+                        1 -> "Wrong room code. Check the code on the TV."
+                        2 -> "The TV already has 4 players."
+                        else -> "The TV refused the connection."
+                    }
+                }
+            }
+            Proto.PING -> {
+                if (!fromTv || pkt.length < 12) return
+                val reply = Proto.packet(Proto.PONG, slot, seq.incrementAndGet(), 12)
+                reply.putInt(b.getInt(8))
+                send(reply, pkt.address)
+            }
+            Proto.PONG -> {
+                if (!fromTv || pkt.length < 12) return
+                val sent = b.getInt(8).toLong() and 0xFFFFFFFFL
+                val now = SystemClock.elapsedRealtime() and 0xFFFFFFFFL
+                val rtt = now - sent
+                if (rtt in 0L..4_999L) main.post { pingMs = rtt.toInt() }
+            }
+            Proto.HAPTIC -> {
+                if (!fromTv || pkt.length < 11) return
+                val duration = b.getShort(8).toInt() and 0xFFFF
+                val strength = b.get(10).toInt() and 0xFF
+                vibrate(duration, strength)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private fun vibrate(ms: Int, strength: Int) {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        try {
+            v.vibrate(VibrationEffect.createOneShot(ms.coerceIn(1, 1000).toLong(), strength.coerceIn(1, 255)))
+        } catch (e: Exception) {
+            // Vibration is a nice-to-have.
+        }
+    }
+
+    private fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(16)
+
+    private fun broadcastAddresses(): List<InetAddress> {
+        val list = mutableListOf<InetAddress>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            if (interfaces != null) {
+                for (ni in interfaces) {
+                    if (!ni.isUp || ni.isLoopback) continue
+                    for (ia in ni.interfaceAddresses) {
+                        ia.broadcast?.let { list.add(it) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Fall back to the global broadcast address below.
+        }
+        list.add(InetAddress.getByName("255.255.255.255"))
+        return list.distinct()
+    }
+}

@@ -1,16 +1,11 @@
-# Godot
-tv-game/.godot/
-tv-game/*.import
-tv-game/**/*.uid
-build/
-
 # Android / Gradle
-phone-app/.gradle/
-phone-app/build/
-phone-app/app/build/
-phone-app/local.properties
-phone-app/.idea/
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+android/.idea/
 *.iml
+build/
 
 # Outputs
 *.apk
