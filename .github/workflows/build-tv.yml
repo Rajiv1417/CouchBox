@@ -102,4 +102,12 @@ jobs:
             done
             exit 1
           fi
+          # The fake phone ends tilted 20 degrees right edge down: roll should be about +17 after the dead zone.
+          last="$(grep '^PLAYER 1 ' tv-run.log | tail -n 1)"
+          echo "Last tilt report: ${last}"
+          roll="$(echo "$last" | sed -n 's/.*roll=\([-0-9.]*\).*/\1/p')"
+          if [ -z "$roll" ] || ! awk -v r="$roll" 'BEGIN { exit !(r > 12 && r < 20) }'; then
+            echo "::error title=Tilt direction::expected roll near +17, got '${roll}'"
+            exit 1
+          fi
           exit $status

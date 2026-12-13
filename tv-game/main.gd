@@ -92,6 +92,10 @@ func _process(delta: float) -> void:
 			p.pps = p.pkt_window
 			p.pkt_window = 0
 			_send_ping(p)
+			if OS.has_environment("COUCHBOX_ROOM_CODE"):   # CI smoke test only
+				print("PLAYER %d roll=%.1f pitch=%.1f pps=%d" % [p.slot + 1,
+					_dead_zone(p.roll - p.neutral_roll, DEAD_ZONE_DEG),
+					_dead_zone(wrapf(p.pitch - p.neutral_pitch, -180.0, 180.0), DEAD_ZONE_DEG), p.pps])
 
 	var vs := get_viewport_rect().size
 	for key in players:
