@@ -106,14 +106,46 @@ class TvActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    /** Opens the TV's accessibility settings, where the Wi-Fi remote (CursorService) is switched on. */
+    /**
+     * Opens the TV's accessibility settings, where the Wi-Fi remote (CursorService) is switched on.
+     * Some TVs (this Hisense) answer the standard shortcut with an empty "no app can do this"
+     * dialog, so each candidate is looked up first and opened by its exact name; if there is no
+     * accessibility screen to jump to, the main Settings opens with the path to follow.
+     */
     private fun openWifiRemoteSettings() {
-        try {
-            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            controller.wifiStatus = "Pick \"CouchBox Wi-Fi remote\", switch it on, then press Back"
-        } catch (e: ActivityNotFoundException) {
-            controller.wifiStatus = "Open Settings > Device Preferences > Accessibility > CouchBox Wi-Fi remote"
+        val path = "Device Preferences > Accessibility > CouchBox Wi-Fi remote"
+        val candidates = listOf(
+            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS) to
+                "Pick \"CouchBox Wi-Fi remote\", switch it on, then press Back",
+            Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.accessibility.AccessibilityActivity") to
+                "Pick \"CouchBox Wi-Fi remote\", switch it on, then press Back",
+            Intent(android.provider.Settings.ACTION_SETTINGS) to "In Settings go to $path",
+        )
+        for ((intent, hint) in candidates) {
+            val target = realActivity(intent) ?: continue
+            try {
+                startActivity(Intent(intent).setClassName(target.first, target.second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                controller.wifiStatus = hint
+                return
+            } catch (e: Exception) {
+                // try the next one
+            }
         }
+        controller.wifiStatus = "Open the TV's Settings > $path"
+    }
+
+    /** The first real (not the system's empty chooser) activity that answers [intent], as package to class. */
+    private fun realActivity(intent: Intent): Pair<String, String>? {
+        val found = try {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, 0)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val info = found.map { it.activityInfo }.firstOrNull {
+            it != null && it.exported && it.enabled && it.packageName != "android" && !it.name.contains("Resolver") && !it.name.contains("Chooser")
+        } ?: return null
+        return info.packageName to info.name
     }
 
     private var visibleAskedAt = 0L
