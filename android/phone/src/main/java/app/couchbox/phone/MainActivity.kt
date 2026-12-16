@@ -1,12 +1,15 @@
 package app.couchbox.phone
 
 import android.app.Activity
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,6 +57,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.couchbox.core.Proto
+import app.couchbox.phone.magic.AirPointer
+import app.couchbox.phone.magic.BluetoothRemote
+import app.couchbox.phone.magic.MagicRemoteScreen
 import app.couchbox.updater.UpdateManager
 
 private val BG = Color(0xFF14161C)
@@ -70,6 +76,39 @@ class MainActivity : ComponentActivity() {
     private lateinit var updates: UpdateManager
     private val updateTick = mutableIntStateOf(0)
 
+    // Magic Remote (Bluetooth air mouse), created when first opened.
+    private val magicOpen = mutableStateOf(false)
+    private var bluetoothRemote: BluetoothRemote? = null
+    private var airPointer: AirPointer? = null
+    private val bluetoothPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        bluetoothRemote?.start()
+    }
+    private val discoverable = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        bluetoothRemote?.refreshPaired()
+    }
+
+    private fun openMagicRemote() {
+        val remote = bluetoothRemote ?: BluetoothRemote(this).also { bluetoothRemote = it }
+        if (airPointer == null) airPointer = AirPointer(this, remote)
+        magicOpen.value = true
+        if (remote.hasPermission()) remote.start() else askBluetoothPermission()
+    }
+
+    private fun askBluetoothPermission() {
+        val needed = bluetoothRemote?.neededPermissions() ?: emptyArray()
+        if (needed.isEmpty()) bluetoothRemote?.start() else bluetoothPermissions.launch(needed)
+    }
+
+    private fun makeVisible() {
+        try {
+            discoverable.launch(
+                Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180),
+            )
+        } catch (e: Exception) {
+            // Some phones block this; pairing from the phone's Bluetooth settings still works.
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -85,7 +124,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = BG) {
-                    if (client.state == LinkState.CONNECTED && client.screenId == Proto.SCREEN_BALLOONS) {
+                    val remote = bluetoothRemote
+                    val pointer = airPointer
+                    if (magicOpen.value && remote != null && pointer != null) {
+                        MagicRemoteScreen(
+                            remote = remote,
+                            pointer = pointer,
+                            onClose = { magicOpen.value = false },
+                            onAllowBluetooth = { askBluetoothPermission() },
+                            onMakeVisible = { makeVisible() },
+                        )
+                    } else if (client.state == LinkState.CONNECTED && client.screenId == Proto.SCREEN_BALLOONS) {
                         KidsPad(client)
                     } else if (client.state == LinkState.CONNECTED) {
                         ControllerScreen(client)
@@ -96,6 +145,7 @@ class MainActivity : ComponentActivity() {
                             savedIp = savedIp,
                             savedCode = savedCode,
                             update = UpdateUi(updates, updateTick.intValue) { updates.openInstallPermission(this) },
+                            onMagicRemote = { openMagicRemote() },
                             onSave = { ip, code ->
                                 prefs.edit().putString("ip", ip).putString("code", code).apply()
                             },
@@ -125,6 +175,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         client.close()
+        airPointer?.stop()
+        bluetoothRemote?.stop()
     }
 }
 
@@ -135,6 +187,7 @@ fun ConnectScreen(
     savedIp: String,
     savedCode: String,
     update: UpdateUi,
+    onMagicRemote: () -> Unit,
     onSave: (String, String) -> Unit,
 ) {
     var ip by remember { mutableStateOf(savedIp) }
@@ -176,6 +229,15 @@ fun ConnectScreen(
                 )
                 Spacer(Modifier.height(6.dp))
             }
+            Spacer(Modifier.height(14.dp))
+            Text("Magic Remote", color = INK, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Point the phone at the TV to move a cursor anywhere on the TV, LG style. Works over Bluetooth, no game needed.",
+                color = QUIET,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Button(onClick = onMagicRemote) { Text("Open Magic Remote") }
             if (!hasMotion) {
                 Spacer(Modifier.height(10.dp))
                 Text("This phone has no orientation sensor, so tilt will not work.", color = PLAYER_COLORS[0], fontSize = 14.sp)

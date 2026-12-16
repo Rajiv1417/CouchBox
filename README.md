@@ -27,6 +27,12 @@ native Kotlin. The Godot version is in the git history.
    and any tap on the phone pops the nearest one. No timer, no way to lose, "Shabash!" every 10 balloons.
    While it runs the phone shows one giant balloon button instead of the normal controls.
 
+4. **Magic Remote** (phone only, no TV app needed): the phone becomes a Bluetooth air mouse + remote for the TV,
+   LG Magic Remote style. Point the phone's top edge at the TV and move it to move the TV's own cursor anywhere
+   (home screen, YouTube, settings); tap the pad to click, swipe it to scroll; Back, Home, D-pad + OK, volume, mute,
+   play/pause. Uses Android's Bluetooth HID Device profile (Android 9+); some phone makers switch it off, and the
+   screen says so. Pair once from the TV: Settings > Remotes & Accessories > Add accessory.
+
 In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare and the update button; OK or A starts.
 
 **Milestone 2 passes when** two family members finish level 1 without help, Recenter works mid-level,
