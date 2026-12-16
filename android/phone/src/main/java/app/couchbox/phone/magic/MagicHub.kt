@@ -46,4 +46,8 @@ class MagicHub(val bluetooth: BluetoothRemote, val wifi: WifiRemote) : RemoteLin
     override fun key(k: RemoteKey) {
         active?.key(k)
     }
+
+    override fun text(s: String) {
+        active?.text(s)
+    }
 }

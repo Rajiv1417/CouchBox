@@ -25,7 +25,7 @@ class GameController(
     enum class Screen { LOBBY, MAZE, BALLOONS }
 
     /** Which lobby item the TV remote's OK acts on; the arrow keys move between them. */
-    enum class Focus { MAZE, BALLOONS, UPDATE, WIFI, PAIR }
+    enum class Focus { MAZE, BALLOONS, UPDATE, WIFI, KEYS, PAIR }
 
     data class LevelResult(val seconds: Float, val best: Float, val newBest: Boolean)
 
@@ -54,6 +54,8 @@ class GameController(
     @Volatile var pairStatus: String? = null
     /** Line under the "Wi-Fi remote" button after it was pressed; set by the activity. */
     @Volatile var wifiStatus: String? = null
+    /** Line under the "Arrow keys" button after it was pressed; set by the activity. */
+    @Volatile var keysStatus: String? = null
 
     /** 0..1, how hard the screen is shaking right now. */
     var shake = 0f

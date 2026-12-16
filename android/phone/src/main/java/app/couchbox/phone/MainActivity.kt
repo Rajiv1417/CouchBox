@@ -61,6 +61,7 @@ import app.couchbox.phone.magic.AirPointer
 import app.couchbox.phone.magic.BluetoothRemote
 import app.couchbox.phone.magic.MagicHub
 import app.couchbox.phone.magic.MagicRemoteScreen
+import app.couchbox.phone.magic.RemoteKey
 import app.couchbox.phone.magic.WifiRemote
 import app.couchbox.updater.UpdateManager
 
@@ -160,6 +161,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** With Magic Remote open and a TV connected, the phone's own volume buttons change the TV's volume. */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val hub = magicHub
+        if (magicOpen.value && hub != null && hub.mode != MagicHub.Mode.NONE) {
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
+                    hub.key(RemoteKey.VOL_UP)
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    hub.key(RemoteKey.VOL_DOWN)
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (magicOpen.value && magicHub?.mode?.let { it != MagicHub.Mode.NONE } == true &&
+            (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            return true   // swallow it so the phone's own volume doesn't change
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onResume() {

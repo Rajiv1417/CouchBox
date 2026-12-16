@@ -632,25 +632,28 @@ class GameView(
         if (hint != null) centered(canvas, hint, 645f, 24f, quiet)
     }
 
-    /** The two Magic Remote buttons: Wi-Fi remote (cursor service) and Bluetooth "Make TV visible". */
+    /** The Magic Remote buttons: Wi-Fi remote (cursor service), arrow keys (keyboard), Bluetooth. */
     private fun drawPairButton(canvas: Canvas) {
         val top = 566f
         val bottom = 618f
         val wifiOn = CursorService.isEnabledCached(context)
-        remoteButton(
-            canvas, 640f, 960f, top, bottom,
-            if (wifiOn) "Wi-Fi remote: ON" else "Wi-Fi remote: turn on",
-            GameController.Focus.WIFI, if (wifiOn) good else null,
-        )
-        remoteButton(canvas, 980f, 1300f, top, bottom, "Bluetooth: make visible", GameController.Focus.PAIR, null)
+        val keys = KeyService.state(context)
+        remoteButton(canvas, 640f, 850f, top, bottom, "Wi-Fi remote", GameController.Focus.WIFI, if (wifiOn) good else null)
+        remoteButton(canvas, 865f, 1075f, top, bottom, "Arrow keys", GameController.Focus.KEYS, if (keys == 2) good else null)
+        remoteButton(canvas, 1090f, 1300f, top, bottom, "Bluetooth", GameController.Focus.PAIR, null)
 
         val phones = CursorService.phones
         val status = when (controller.lobbyFocus) {
             GameController.Focus.PAIR -> controller.pairStatus ?: "Pair a phone over Bluetooth (one time). Wi-Fi is easier"
+            GameController.Focus.KEYS -> controller.keysStatus ?: when (keys) {
+                2 -> "On: arrows, OK and scroll from the phone work in every app (YouTube too)"
+                1 -> "Switched on; press OK to make it the current keyboard"
+                else -> "For YouTube & co: lets the phone press real arrow keys. Press OK to set up"
+            }
             else -> when {
                 wifiOn && phones > 0 -> "Wi-Fi remote: $phones phone${if (phones > 1) "s" else ""} connected"
-                wifiOn -> "Magic Remote works over Wi-Fi: open it on the phone"
-                else -> controller.wifiStatus ?: "Phone as an LG-style Magic Remote over Wi-Fi: switch it on once"
+                wifiOn -> "Wi-Fi remote is on: open Magic Remote on the phone"
+                else -> controller.wifiStatus ?: "Phone as an LG-style Magic Remote over Wi-Fi: press OK to switch on"
             }
         }.take(90)
         text.textSize = 20f

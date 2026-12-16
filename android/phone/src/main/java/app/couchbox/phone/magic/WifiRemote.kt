@@ -131,6 +131,19 @@ class WifiRemote(context: Context) : RemoteLink {
 
     override fun key(k: RemoteKey) = sendKey(k.air)
 
+    override fun text(s: String) {
+        if (!connected || s.isEmpty()) return
+        val id = event.incrementAndGet() and 0xFFFF
+        val w = worker ?: return
+        for (delay in longArrayOf(0, 20, 60)) {
+            try {
+                w.schedule({ send(Air.text(seq.incrementAndGet(), id, s)) }, delay, TimeUnit.MILLISECONDS)
+            } catch (e: Exception) {
+                // stopping
+            }
+        }
+    }
+
     /** Each press goes out three times (Wi-Fi drops the odd packet); the TV acts on it once. */
     private fun sendKey(key: Int) {
         if (!connected) return

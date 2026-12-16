@@ -16,6 +16,7 @@ class AirServerTest {
         override fun move(dx: Int, dy: Int) { log.add("move $dx $dy") }
         override fun scroll(steps: Int) { log.add("scroll $steps") }
         override fun key(key: Int) { log.add("key $key") }
+        override fun text(text: String) { log.add("text $text") }
     }
 
     private var now = 1_000L
@@ -72,6 +73,13 @@ class AirServerTest {
         assertEquals(listOf("key ${Air.KEY_CLICK}"), sink.log)
         repeat(3) { send(Air.key(5 + it, Air.KEY_CLICK, 301)) }
         assertEquals(2, sink.log.size)
+    }
+
+    @Test
+    fun textArrivesOnceEvenInHindi() {
+        send(Air.hello(1, 4321, 0))
+        repeat(3) { send(Air.text(2 + it, 500, "namaste नमस्ते")) }
+        assertEquals(listOf("text namaste नमस्ते"), sink.log)
     }
 
     @Test

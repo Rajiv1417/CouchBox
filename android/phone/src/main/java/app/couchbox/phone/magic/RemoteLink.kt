@@ -15,6 +15,8 @@ enum class RemoteKey(val air: Int) {
     VOL_DOWN(Air.KEY_VOL_DOWN),
     MUTE(Air.KEY_MUTE),
     PLAY_PAUSE(Air.KEY_PLAY_PAUSE),
+    BACKSPACE(Air.KEY_BACKSPACE),
+    ENTER(Air.KEY_ENTER),
 }
 
 /** One way of steering the TV: the Wi-Fi link to the CouchBox cursor service, or Bluetooth HID. */
@@ -28,4 +30,7 @@ interface RemoteLink {
     fun click()
 
     fun key(k: RemoteKey)
+
+    /** Types into the TV's focused text box (Wi-Fi only; Bluetooth ignores it). */
+    fun text(s: String) {}
 }

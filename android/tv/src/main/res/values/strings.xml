@@ -2,4 +2,5 @@
 <resources>
     <string name="cursor_service_label">CouchBox Wi-Fi remote</string>
     <string name="cursor_service_description">Lets the Magic Remote in the CouchBox phone app work this TV over Wi-Fi: a pointer you move by pointing the phone, click, scroll, Back, Home, arrows and volume. Only phones that know this TV\'s room code can use it. It looks at which item is selected only to move the selection when you press an arrow; nothing on the screen is stored or sent anywhere.</string>
+    <string name="key_service_label">CouchBox keyboard</string>
 </resources>

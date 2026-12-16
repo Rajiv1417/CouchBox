@@ -378,6 +378,32 @@ private fun Controls(hub: MagicHub, pointer: AirPointer) {
                 pointer.enabled = it
             })
         }
+
+        // Typing into the TV's text boxes (search etc.) needs CouchBox keyboard on the TV.
+        if (hub.mode == MagicHub.Mode.WIFI) {
+            var typed by remember { mutableStateOf("") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it.take(100) },
+                    placeholder = { Text("Type on TV") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
+                RoundKey("⌫", 48.dp) { buzz(); hub.key(RemoteKey.BACKSPACE) }
+                Spacer(Modifier.width(6.dp))
+                RoundKey("Send", 52.dp, background = ACCENT, textColor = Color(0xFF14161C)) {
+                    buzz()
+                    if (typed.isNotEmpty()) {
+                        hub.text(typed)
+                        typed = ""
+                    } else {
+                        hub.key(RemoteKey.ENTER)
+                    }
+                }
+            }
+        }
     }
 }
 

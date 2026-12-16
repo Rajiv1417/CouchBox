@@ -270,16 +270,25 @@ class CursorService : AccessibilityService(), AirSink {
             }
             Air.KEY_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
             Air.KEY_HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
-            Air.KEY_UP -> arrow(View.FOCUS_UP, 16)
-            Air.KEY_DOWN -> arrow(View.FOCUS_DOWN, 17)
-            Air.KEY_LEFT -> arrow(View.FOCUS_LEFT, 18)
-            Air.KEY_RIGHT -> arrow(View.FOCUS_RIGHT, 19)
-            Air.KEY_OK -> ok()
+            Air.KEY_UP -> if (!press(KeyEvent.KEYCODE_DPAD_UP)) arrow(View.FOCUS_UP, 16)
+            Air.KEY_DOWN -> if (!press(KeyEvent.KEYCODE_DPAD_DOWN)) arrow(View.FOCUS_DOWN, 17)
+            Air.KEY_LEFT -> if (!press(KeyEvent.KEYCODE_DPAD_LEFT)) arrow(View.FOCUS_LEFT, 18)
+            Air.KEY_RIGHT -> if (!press(KeyEvent.KEYCODE_DPAD_RIGHT)) arrow(View.FOCUS_RIGHT, 19)
+            Air.KEY_OK -> if (!press(KeyEvent.KEYCODE_DPAD_CENTER)) ok()
+            Air.KEY_BACKSPACE -> press(KeyEvent.KEYCODE_DEL)
+            Air.KEY_ENTER -> if (!press(KeyEvent.KEYCODE_ENTER)) ok()
             Air.KEY_VOL_UP -> volume(AudioManager.ADJUST_RAISE)
             Air.KEY_VOL_DOWN -> volume(AudioManager.ADJUST_LOWER)
             Air.KEY_MUTE -> volume(AudioManager.ADJUST_TOGGLE_MUTE)
             Air.KEY_PLAY_PAUSE -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         }
+    }
+
+    /** A real key press through CouchBox keyboard, if it is the TV's current keyboard. */
+    private fun press(code: Int): Boolean = KeyService.instance?.key(code) ?: false
+
+    override fun text(text: String) {
+        main.post { KeyService.instance?.text(text) }
     }
 
     private fun tap(px: Float, py: Float) {
@@ -307,7 +316,16 @@ class CursorService : AccessibilityService(), AirSink {
         scrollQueued = false
         val steps = scrollSteps
         scrollSteps = 0
-        if (steps == 0 || Build.VERSION.SDK_INT < 24) return
+        if (steps == 0) return
+        // With CouchBox keyboard on, scroll like an LG remote's wheel: arrow up/down presses,
+        // which every TV app understands (YouTube ignores swipes).
+        val keys = KeyService.instance
+        if (keys != null) {
+            val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+            repeat(kotlin.math.abs(steps).coerceAtMost(10)) { if (!keys.key(code)) return }
+            return
+        }
+        if (Build.VERSION.SDK_INT < 24) return
         val stepPx = screenH * 0.12f
         val distance = (steps * stepPx).coerceIn(-screenH * 0.6f, screenH * 0.6f)
         val startY = y.coerceIn(screenH * 0.1f, screenH * 0.9f)

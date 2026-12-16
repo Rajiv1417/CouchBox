@@ -28,6 +28,7 @@ object Hid {
 
     // Keyboard usages (HID usage page 0x07)
     const val KEY_ENTER = 0x28
+    const val KEY_BACKSPACE = 0x2A
     const val KEY_RIGHT = 0x4F
     const val KEY_LEFT = 0x50
     const val KEY_DOWN = 0x51
@@ -256,6 +257,8 @@ class BluetoothRemote(context: Context) : RemoteLink {
             RemoteKey.VOL_DOWN -> tapConsumer(Hid.CC_VOLUME_DOWN)
             RemoteKey.MUTE -> tapConsumer(Hid.CC_MUTE)
             RemoteKey.PLAY_PAUSE -> tapConsumer(Hid.CC_PLAY_PAUSE)
+            RemoteKey.BACKSPACE -> tapKey(Hid.KEY_BACKSPACE)
+            RemoteKey.ENTER -> tapKey(Hid.KEY_ENTER)
         }
     }
 

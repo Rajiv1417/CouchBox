@@ -85,9 +85,15 @@ listens on **UDP port 47801** whether or not the CouchBox app is open. Same head
 | MOVE     | 0x54 | phone -> TV | Up to 100 a second while moving        | dx i16, dy i16 (counts; about 1 px on a 1920-wide screen) | 12 B |
 | SCROLL   | 0x55 | phone -> TV | Swipe on the pad                       | steps i8 (positive = up, like a mouse wheel)  | 9 B  |
 | KEY      | 0x56 | phone -> TV | Button press, sent 3 times             | key u8, event u16 (same for the 3 copies)     | 11 B |
+| TEXT     | 0x57 | phone -> TV | "Type on TV", sent 3 times             | event u16, length u8, UTF-8 text (max 120 B)  | 11 B + text |
 
 Keys: 1 click (at the cursor), 2 Back, 3 Home, 4-7 up/down/left/right, 8 OK, 9 volume up,
-10 volume down, 11 mute, 12 play/pause.
+10 volume down, 11 mute, 12 play/pause, 13 backspace, 14 enter.
+
+Arrows, OK, scroll and TEXT go through "CouchBox keyboard" (a keyboard with no on-screen keys)
+when it is the TV's current keyboard: Android lets a keyboard press real keys in any app. Without
+it, arrows fall back to moving the accessibility focus and scroll to a swipe, which apps like
+YouTube ignore.
 
 The room code is the same one the CouchBox TV app shows. The TV ignores MOVE, SCROLL and KEY
 from a phone it has not accepted, and forgets a phone that sends nothing for 5 s.

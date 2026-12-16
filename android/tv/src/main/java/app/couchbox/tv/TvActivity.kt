@@ -88,6 +88,8 @@ class TvActivity : Activity() {
                     makeVisible()
                 } else if (inLobby && controller.lobbyFocus == GameController.Focus.WIFI) {
                     openWifiRemoteSettings()
+                } else if (inLobby && controller.lobbyFocus == GameController.Focus.KEYS) {
+                    setUpKeyboard()
                 } else {
                     controller.onOk(s.snapshot())
                 }
@@ -132,6 +134,39 @@ class TvActivity : Activity() {
             }
         }
         controller.wifiStatus = "Open the TV's Settings > $path"
+    }
+
+    /**
+     * CouchBox keyboard in two steps: switch it on in the keyboard list, then make it the current
+     * keyboard (the system's keyboard picker does that once it is switched on).
+     */
+    private fun setUpKeyboard() {
+        if (KeyService.isCurrent(this)) {
+            controller.keysStatus = "Already on: arrows, OK and scroll work in every app"
+            return
+        }
+        if (KeyService.isEnabled(this)) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showInputMethodPicker()
+            controller.keysStatus = "Pick \"CouchBox keyboard\" in the list"
+            return
+        }
+        val path = "Device Preferences > Keyboard > Manage keyboards > CouchBox keyboard: on"
+        val candidates = listOf(
+            Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS) to "Switch on \"CouchBox keyboard\", press Back, then OK here again",
+            Intent(android.provider.Settings.ACTION_SETTINGS) to "In Settings: $path",
+        )
+        for ((intent, hint) in candidates) {
+            val target = realActivity(intent) ?: continue
+            try {
+                startActivity(Intent(intent).setClassName(target.first, target.second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                controller.keysStatus = hint
+                return
+            } catch (e: Exception) {
+                // try the next one
+            }
+        }
+        controller.keysStatus = "Open the TV's Settings > $path"
     }
 
     /** The first real (not the system's empty chooser) activity that answers [intent], as package to class. */

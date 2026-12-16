@@ -17,6 +17,7 @@ object Air {
     const val MOVE = 0x54
     const val SCROLL = 0x55
     const val KEY = 0x56
+    const val TEXT = 0x57
 
     const val DISCOVER_SIZE = 8
     const val HERE_SIZE = 24
@@ -25,6 +26,9 @@ object Air {
     const val MOVE_SIZE = 12
     const val SCROLL_SIZE = 9
     const val KEY_SIZE = 11
+    /** TEXT is 11 bytes of header + fields, then up to [TEXT_MAX] bytes of UTF-8. */
+    const val TEXT_HEAD = 11
+    const val TEXT_MAX = 120
 
     const val RESULT_OK = 0
     const val RESULT_WRONG_CODE = 1
@@ -41,6 +45,8 @@ object Air {
     const val KEY_VOL_DOWN = 10
     const val KEY_MUTE = 11
     const val KEY_PLAY_PAUSE = 12
+    const val KEY_BACKSPACE = 13
+    const val KEY_ENTER = 14
 
     /** A phone that sends nothing (not even HELLO) for this long has to say HELLO again. */
     const val TIMEOUT_MS = 5_000L
@@ -88,6 +94,17 @@ object Air {
         val b = Proto.packet(KEY, 0, seq, KEY_SIZE)
         b.put(key.toByte())
         b.putShort(event.toShort())
+        return b.array()
+    }
+
+    /** Text to type into the TV's focused text box; sent 3 times with one [event], like KEY. */
+    fun text(seq: Int, event: Int, text: String): ByteArray {
+        var bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > TEXT_MAX) bytes = String(bytes, 0, TEXT_MAX, Charsets.UTF_8).toByteArray(Charsets.UTF_8).let { if (it.size > TEXT_MAX) it.copyOf(TEXT_MAX) else it }
+        val b = Proto.packet(TEXT, 0, seq, TEXT_HEAD + bytes.size)
+        b.putShort(event.toShort())
+        b.put(bytes.size.toByte())
+        b.put(bytes)
         return b.array()
     }
 
