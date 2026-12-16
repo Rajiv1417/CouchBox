@@ -16,9 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.Inet4Address
 import java.net.InetAddress
-import java.net.NetworkInterface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
@@ -108,8 +106,8 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         statusText = "Looking for TVs..."
         Thread {
             try {
-                val broadcast = broadcastAddresses()
-                val sweep = subnetHosts()
+                val broadcast = Lan.broadcastAddresses()
+                val sweep = Lan.subnetHosts()
                 repeat(2) { round ->
                     for (addr in broadcast) sendDiscover(addr)
                     sweep.forEachIndexed { i, addr ->
@@ -339,50 +337,4 @@ class CouchClient(context: Context, private val motion: MotionInput) {
     }
 
     private fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(16)
-
-    /** Every other address in the /24 of each Wi-Fi or Ethernet IPv4 address the phone has. */
-    private fun subnetHosts(): List<InetAddress> {
-        val list = mutableListOf<InetAddress>()
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return list
-            for (ni in interfaces) {
-                if (!ni.isUp || ni.isLoopback || ni.isVirtual) continue
-                val name = ni.name ?: ""
-                // Skip mobile data, VPN and other non-home interfaces.
-                if (listOf("rmnet", "ccmni", "tun", "ppp", "dummy", "ims").any { name.startsWith(it) }) continue
-                for (ia in ni.interfaceAddresses) {
-                    val a = ia.address as? Inet4Address ?: continue
-                    if (!a.isSiteLocalAddress) continue
-                    val b = a.address
-                    val own = b[3].toInt() and 0xFF
-                    for (host in 1..254) {
-                        if (host == own) continue
-                        list.add(InetAddress.getByAddress(byteArrayOf(b[0], b[1], b[2], host.toByte())))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            // Broadcast and manual entry still work.
-        }
-        return list.distinct()
-    }
-
-    private fun broadcastAddresses(): List<InetAddress> {
-        val list = mutableListOf<InetAddress>()
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            if (interfaces != null) {
-                for (ni in interfaces) {
-                    if (!ni.isUp || ni.isLoopback) continue
-                    for (ia in ni.interfaceAddresses) {
-                        ia.broadcast?.let { list.add(it) }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            // Fall back to the global broadcast address below.
-        }
-        list.add(InetAddress.getByName("255.255.255.255"))
-        return list.distinct()
-    }
 }

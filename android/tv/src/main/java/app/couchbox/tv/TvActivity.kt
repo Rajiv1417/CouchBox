@@ -16,7 +16,6 @@ import app.couchbox.core.Net
 import app.couchbox.core.TvServer
 import app.couchbox.updater.UpdateManager
 import java.io.File
-import kotlin.random.Random
 
 class TvActivity : Activity() {
     private var server: TvServer? = null
@@ -32,7 +31,7 @@ class TvActivity : Activity() {
 
         val lastCrash = CrashLog.takeLast(this)
         val tvName = Build.MODEL?.takeIf { it.isNotBlank() }?.take(16) ?: "CouchBox TV"
-        val s = TvServer(roomCode = roomCode(), tvName = tvName)
+        val s = TvServer(roomCode = RoomCode.get(this), tvName = tvName)
         s.start()
         server = s
 
@@ -54,17 +53,6 @@ class TvActivity : Activity() {
         controller = GameController(s, getSharedPreferences("couchbox", Context.MODE_PRIVATE), sounds)
 
         setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates, controller))
-    }
-
-    /** The room code stays the same across launches, so phones can remember it. */
-    private fun roomCode(): Int {
-        val prefs = getSharedPreferences("couchbox", Context.MODE_PRIVATE)
-        var code = prefs.getInt("room_code", 0)
-        if (code !in 1000..9999) {
-            code = Random.nextInt(1000, 10000)
-            prefs.edit().putInt("room_code", code).apply()
-        }
-        return code
     }
 
     override fun onResume() {
@@ -98,6 +86,8 @@ class TvActivity : Activity() {
                     updateAction()
                 } else if (inLobby && controller.lobbyFocus == GameController.Focus.PAIR) {
                     makeVisible()
+                } else if (inLobby && controller.lobbyFocus == GameController.Focus.WIFI) {
+                    openWifiRemoteSettings()
                 } else {
                     controller.onOk(s.snapshot())
                 }
@@ -116,6 +106,18 @@ class TvActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    /** Opens the TV's accessibility settings, where the Wi-Fi remote (CursorService) is switched on. */
+    private fun openWifiRemoteSettings() {
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            controller.wifiStatus = "Pick \"CouchBox Wi-Fi remote\", switch it on, then press Back"
+        } catch (e: ActivityNotFoundException) {
+            controller.wifiStatus = "Open Settings > Device Preferences > Accessibility > CouchBox Wi-Fi remote"
+        }
+    }
+
+    private var visibleAskedAt = 0L
+
     /**
      * Makes the TV visible over Bluetooth for 3 minutes, so a phone can pair with it from its own
      * Bluetooth settings (Android TV hides phones in its Add accessory list).
@@ -132,6 +134,7 @@ class TvActivity : Activity() {
                 Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180),
                 REQ_VISIBLE,
             )
+            visibleAskedAt = android.os.SystemClock.elapsedRealtime()
             controller.pairStatus = "Asking the TV to become visible..."
         } catch (e: ActivityNotFoundException) {
             controller.pairStatus = "Not allowed on this TV: use Settings > Remotes & Accessories > Add accessory"
@@ -143,10 +146,12 @@ class TvActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_VISIBLE) return
-        controller.pairStatus = if (resultCode > 0) {
-            "Visible for 3 minutes: on the phone, Bluetooth settings > Pair new device > this TV"
-        } else {
-            "Not made visible. Press OK to try again"
+        val quick = android.os.SystemClock.elapsedRealtime() - visibleAskedAt < 1_500
+        controller.pairStatus = when {
+            resultCode > 0 -> "Visible for 3 minutes: on the phone, Bluetooth settings > Pair new device > this TV"
+            // An instant "no" with nothing shown means the TV itself blocks apps from doing this.
+            quick -> "This TV doesn't let apps make it visible. Use the Wi-Fi remote instead"
+            else -> "Not made visible. Press OK to try again"
         }
     }
 

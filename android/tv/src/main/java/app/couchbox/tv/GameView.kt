@@ -44,6 +44,7 @@ class GameView(
     private val ink = Color.parseColor("#E8EAF0")
     private val quiet = Color.parseColor("#8A90A0")
     private val accent = Color.parseColor("#FFD23F")
+    private val good = Color.parseColor("#3FD17A")
     private val panel = Color.argb(150, 0, 0, 0)
     private val grid = Color.argb(16, 255, 255, 255)
     private val grey = Color.parseColor("#737380")
@@ -631,22 +632,45 @@ class GameView(
         if (hint != null) centered(canvas, hint, 645f, 24f, quiet)
     }
 
-    /** "Make TV visible" for pairing a phone as a Bluetooth Magic Remote. */
+    /** The two Magic Remote buttons: Wi-Fi remote (cursor service) and Bluetooth "Make TV visible". */
     private fun drawPairButton(canvas: Canvas) {
-        val left = 760f
-        val right = 1180f
         val top = 566f
         val bottom = 618f
+        val wifiOn = CursorService.isEnabledCached(context)
+        remoteButton(
+            canvas, 640f, 960f, top, bottom,
+            if (wifiOn) "Wi-Fi remote: ON" else "Wi-Fi remote: turn on",
+            GameController.Focus.WIFI, if (wifiOn) good else null,
+        )
+        remoteButton(canvas, 980f, 1300f, top, bottom, "Bluetooth: make visible", GameController.Focus.PAIR, null)
+
+        val phones = CursorService.phones
+        val status = when (controller.lobbyFocus) {
+            GameController.Focus.PAIR -> controller.pairStatus ?: "Pair a phone over Bluetooth (one time). Wi-Fi is easier"
+            else -> when {
+                wifiOn && phones > 0 -> "Wi-Fi remote: $phones phone${if (phones > 1) "s" else ""} connected"
+                wifiOn -> "Magic Remote works over Wi-Fi: open it on the phone"
+                else -> controller.wifiStatus ?: "Phone as an LG-style Magic Remote over Wi-Fi: switch it on once"
+            }
+        }.take(90)
+        text.textSize = 20f
+        label(canvas, status, 970f - text.measureText(status) / 2f, bottom + 30f, 20f, quiet)
+    }
+
+    private fun remoteButton(canvas: Canvas, left: Float, right: Float, top: Float, bottom: Float, title: String, focus: GameController.Focus, dot: Int?) {
         fill.color = Color.parseColor("#232733")
         fill.alpha = 255
         canvas.drawRoundRect(left, top, right, bottom, 26f, 26f, fill)
-        val title = "Make TV visible for Magic Remote"
-        bold.textSize = 23f
-        label(canvas, title, (left + right) / 2f - bold.measureText(title) / 2f, top + 34f, 23f, ink, b = true)
-        if (controller.lobbyFocus == GameController.Focus.PAIR) focusRing(canvas, left, top, right, bottom, 26f)
-        val status = controller.pairStatus ?: "Pair a phone as a Bluetooth air mouse (one time)"
-        text.textSize = 20f
-        label(canvas, status.take(90), 970f - text.measureText(status.take(90)) / 2f, bottom + 30f, 20f, quiet)
+        bold.textSize = 22f
+        val w = bold.measureText(title)
+        var tx = (left + right) / 2f - w / 2f
+        if (dot != null) {
+            fill.color = dot
+            canvas.drawCircle(tx - 4f, (top + bottom) / 2f, 8f, fill)
+            tx += 10f
+        }
+        label(canvas, title, tx, top + 34f, 22f, ink, b = true)
+        if (controller.lobbyFocus == focus) focusRing(canvas, left, top, right, bottom, 26f)
     }
 
     private fun drawCrash(canvas: Canvas, crash: String) {

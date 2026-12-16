@@ -121,6 +121,43 @@ check("TV sends PING every second", tv_ping is not None and len(tv_ping) == 12)
 state = wait_for(STATE, timeout=2.5, resend=lambda: remote(tilted))
 check("TV sends STATE (lobby)", state is not None and len(state) == 13 and state[8] == 0)
 
+# ---- Wi-Fi Magic Remote, UDP 47801 ----
+AIR_PORT = 47801
+A_DISCOVER, A_HERE, A_HELLO, A_STATUS, A_MOVE, A_SCROLL, A_KEY = range(0x50, 0x57)
+air = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+air.settimeout(0.2)
+
+
+def air_send(data):
+    air.sendto(data, (HOST, AIR_PORT))
+
+
+def air_wait(mtype, resend, timeout=2.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        air_send(resend())
+        try:
+            data, _ = air.recvfrom(1500)
+        except socket.timeout:
+            continue
+        if len(data) >= 8 and data[1] == mtype:
+            return data
+    return None
+
+
+here = air_wait(A_HERE, lambda: packet(A_DISCOVER, 0))
+check("Wi-Fi remote: DISCOVER gets HERE", here is not None and len(here) == 24)
+st = air_wait(A_STATUS, lambda: packet(A_HELLO, 0, struct.pack("<II", CODE + 1, 77)))
+check("Wi-Fi remote: wrong code gets STATUS 1", st is not None and len(st) == 29 and st[8] == 1)
+st = air_wait(A_STATUS, lambda: packet(A_HELLO, 0, struct.pack("<II", CODE, 555)))
+check("Wi-Fi remote: right code gets STATUS 0 with the time echoed",
+      st is not None and st[8] == 0 and struct.unpack("<I", st[9:13])[0] == 555)
+air_send(packet(A_MOVE, 0, struct.pack("<hh", 7, -7)))
+for _ in range(3):  # a key goes out 3 times with one event id; the TV acts once
+    air_send(packet(A_KEY, 0, struct.pack("<BH", 2, 99)))
+air_send(packet(A_SCROLL, 0, struct.pack("<b", -2)))
+print("  sent: move 7 -7, Back key x3 (one event), scroll -2")
+
 if failures:
     print(f"{len(failures)} check(s) failed")
     sys.exit(1)

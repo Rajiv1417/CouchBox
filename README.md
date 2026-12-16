@@ -27,13 +27,15 @@ native Kotlin. The Godot version is in the git history.
    and any tap on the phone pops the nearest one. No timer, no way to lose, "Shabash!" every 10 balloons.
    While it runs the phone shows one giant balloon button instead of the normal controls.
 
-4. **Magic Remote** (phone only, no TV app needed): the phone becomes a Bluetooth air mouse + remote for the TV,
-   LG Magic Remote style. Point the phone's top edge at the TV and move it to move the TV's own cursor anywhere
-   (home screen, YouTube, settings); tap the pad to click, swipe it to scroll; Back, Home, D-pad + OK, volume, mute,
-   play/pause. Uses Android's Bluetooth HID Device profile (Android 9+); some phone makers switch it off, and the
-   screen says so. Android TV hides phones in its own Add accessory list, so pair once from the phone: open Magic
-   Remote, make the TV visible ("Make TV visible" in the CouchBox TV app, or leave the TV on Settings > Remotes &
-   Accessories > Add accessory), then phone Bluetooth settings > Pair new device > the TV, and tap the TV in Magic Remote.
+4. **Magic Remote**: the phone becomes an LG Magic Remote style air mouse + remote for the whole TV, not just
+   CouchBox. Point the phone's top edge at the TV and move it; tap the pad to click, swipe to scroll; Back, Home,
+   arrows, OK, volume, play/pause. Two ways to reach the TV, picked automatically:
+   - **Wi-Fi (first choice)**: switch on "Wi-Fi remote" once in the CouchBox TV app (it opens the TV's
+     Accessibility settings; pick "CouchBox Wi-Fi remote"). After that it works on every screen, even with
+     the CouchBox app closed. Uses the TV's room code.
+   - **Bluetooth (fallback)**: the phone acts as a Bluetooth mouse/keyboard. Android TV hides phones in its own
+     Add accessory list, so pair from the phone's Bluetooth settings while the TV is on Settings > Remotes &
+     Accessories > Add accessory, then tap the TV in Magic Remote. Some TVs (and some phones) block this.
 
 In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare and the update button; OK or A starts.
 

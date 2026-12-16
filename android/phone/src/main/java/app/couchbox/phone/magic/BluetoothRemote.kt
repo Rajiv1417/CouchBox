@@ -80,7 +80,7 @@ object Hid {
  * Compose reads the state fields; they are only written on the main thread.
  */
 @SuppressLint("MissingPermission")
-class BluetoothRemote(context: Context) {
+class BluetoothRemote(context: Context) : RemoteLink {
 
     enum class Status { STARTING, UNSUPPORTED, NEEDS_PERMISSION, BLUETOOTH_OFF, READY, CONNECTING, CONNECTED, ERROR }
 
@@ -104,6 +104,9 @@ class BluetoothRemote(context: Context) {
     @Volatile private var started = false
     @Volatile var buttons = 0
         private set
+
+    /** True while a TV is connected; read from the pointer thread. */
+    val linked: Boolean get() = host != null
 
     private fun post(block: () -> Unit) {
         main.post(block)
@@ -180,6 +183,18 @@ class BluetoothRemote(context: Context) {
         }
     }
 
+    /** Connects again to the TV used last time, if it is still paired. */
+    fun reconnectLast() {
+        if (Build.VERSION.SDK_INT < 28 || hid == null) return
+        val last = prefs.getString("magic_last_host", null) ?: return
+        val device = try {
+            adapter?.bondedDevices?.firstOrNull { it.address == last }
+        } catch (e: SecurityException) {
+            null
+        } ?: return
+        connect(device)
+    }
+
     fun disconnect() {
         if (Build.VERSION.SDK_INT < 28) return
         host?.let { hid?.disconnect(it) }
@@ -212,20 +227,36 @@ class BluetoothRemote(context: Context) {
     }
 
     /** Moves the pointer by (dx, dy) counts, each -127..127. */
-    fun move(dx: Int, dy: Int) {
+    override fun move(dx: Int, dy: Int) {
         send(Hid.ID_MOUSE, byteArrayOf(buttons.toByte(), dx.coerceIn(-127, 127).toByte(), dy.coerceIn(-127, 127).toByte(), 0))
     }
 
     /** Scrolls; positive goes up. */
-    fun wheel(steps: Int) {
+    override fun wheel(steps: Int) {
         send(Hid.ID_MOUSE, byteArrayOf(buttons.toByte(), 0, 0, steps.coerceIn(-127, 127).toByte()))
     }
 
-    fun click() {
+    override fun click() {
         buttons = 1
         send(Hid.ID_MOUSE, byteArrayOf(1, 0, 0, 0))
         buttons = 0
         send(Hid.ID_MOUSE, byteArrayOf(0, 0, 0, 0))
+    }
+
+    override fun key(k: RemoteKey) {
+        when (k) {
+            RemoteKey.BACK -> tapConsumer(Hid.CC_BACK)
+            RemoteKey.HOME -> tapConsumer(Hid.CC_HOME)
+            RemoteKey.UP -> tapKey(Hid.KEY_UP)
+            RemoteKey.DOWN -> tapKey(Hid.KEY_DOWN)
+            RemoteKey.LEFT -> tapKey(Hid.KEY_LEFT)
+            RemoteKey.RIGHT -> tapKey(Hid.KEY_RIGHT)
+            RemoteKey.OK -> tapKey(Hid.KEY_ENTER)
+            RemoteKey.VOL_UP -> tapConsumer(Hid.CC_VOLUME_UP)
+            RemoteKey.VOL_DOWN -> tapConsumer(Hid.CC_VOLUME_DOWN)
+            RemoteKey.MUTE -> tapConsumer(Hid.CC_MUTE)
+            RemoteKey.PLAY_PAUSE -> tapConsumer(Hid.CC_PLAY_PAUSE)
+        }
     }
 
     fun tapKey(usage: Int) {

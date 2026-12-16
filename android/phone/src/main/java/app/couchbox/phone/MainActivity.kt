@@ -59,7 +59,9 @@ import androidx.compose.ui.unit.sp
 import app.couchbox.core.Proto
 import app.couchbox.phone.magic.AirPointer
 import app.couchbox.phone.magic.BluetoothRemote
+import app.couchbox.phone.magic.MagicHub
 import app.couchbox.phone.magic.MagicRemoteScreen
+import app.couchbox.phone.magic.WifiRemote
 import app.couchbox.updater.UpdateManager
 
 private val BG = Color(0xFF14161C)
@@ -76,9 +78,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var updates: UpdateManager
     private val updateTick = mutableIntStateOf(0)
 
-    // Magic Remote (Bluetooth air mouse), created when first opened.
+    // Magic Remote (Wi-Fi or Bluetooth air mouse), created when first opened.
     private val magicOpen = mutableStateOf(false)
     private var bluetoothRemote: BluetoothRemote? = null
+    private var magicHub: MagicHub? = null
     private var airPointer: AirPointer? = null
     private val bluetoothPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         bluetoothRemote?.start()
@@ -89,9 +92,12 @@ class MainActivity : ComponentActivity() {
 
     private fun openMagicRemote() {
         val remote = bluetoothRemote ?: BluetoothRemote(this).also { bluetoothRemote = it }
-        if (airPointer == null) airPointer = AirPointer(this, remote)
+        val hub = magicHub ?: MagicHub(remote, WifiRemote(this)).also { magicHub = it }
+        if (airPointer == null) airPointer = AirPointer(this) { dx, dy -> hub.move(dx, dy) }
         magicOpen.value = true
-        if (remote.hasPermission()) remote.start() else askBluetoothPermission()
+        // No permission pop-up here: Wi-Fi may be all that's needed. The Bluetooth part of the
+        // screen has its own "Allow Bluetooth" button.
+        remote.start()
     }
 
     private fun askBluetoothPermission() {
@@ -124,11 +130,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = BG) {
-                    val remote = bluetoothRemote
+                    val hub = magicHub
                     val pointer = airPointer
-                    if (magicOpen.value && remote != null && pointer != null) {
+                    if (magicOpen.value && hub != null && pointer != null) {
                         MagicRemoteScreen(
-                            remote = remote,
+                            hub = hub,
                             pointer = pointer,
                             onClose = { magicOpen.value = false },
                             onAllowBluetooth = { askBluetoothPermission() },
@@ -178,6 +184,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         client.close()
         airPointer?.stop()
+        magicHub?.wifi?.stop()
         bluetoothRemote?.stop()
     }
 }
@@ -234,7 +241,7 @@ fun ConnectScreen(
             Spacer(Modifier.height(14.dp))
             Text("Magic Remote", color = INK, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Point the phone at the TV to move a cursor anywhere on the TV, LG style. Works over Bluetooth, no game needed.",
+                "Point the phone at the TV to move a cursor anywhere on the TV, LG style. Uses Wi-Fi when it can, Bluetooth otherwise.",
                 color = QUIET,
                 fontSize = 13.sp,
             )

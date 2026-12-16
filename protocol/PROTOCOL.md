@@ -70,6 +70,29 @@ pitch  = atan2(g.z, -g.y)               # top edge away from you = negative
 Both angles are taken relative to the neutral pose stored at join and on every
 Recenter press, then pass a 3-degree dead zone and a one-euro filter.
 
+## Wi-Fi Magic Remote (UDP port 47801)
+
+The phone's Magic Remote screen can steer the TV's own cursor over Wi-Fi. On the TV this is the
+CouchBox cursor service (an accessibility service, switched on once in the TV's settings); it
+listens on **UDP port 47801** whether or not the CouchBox app is open. Same header as above.
+
+| Type     | Code | Direction   | When                                   | Payload after header                          | Size |
+|----------|------|-------------|----------------------------------------|-----------------------------------------------|------|
+| DISCOVER | 0x50 | phone -> TV | Looking for the TV (broadcast + /24)   | none                                          | 8 B  |
+| HERE     | 0x51 | TV -> phone | Reply to DISCOVER                      | TV name 16 B                                  | 24 B |
+| HELLO    | 0x52 | phone -> TV | Join, then once a second as keep-alive | room code u32, phone time u32 (ms)            | 16 B |
+| STATUS   | 0x53 | TV -> phone | Reply to HELLO                         | result u8 (0 ok, 1 wrong code), time u32 echoed, TV name 16 B | 29 B |
+| MOVE     | 0x54 | phone -> TV | Up to 100 a second while moving        | dx i16, dy i16 (counts; about 1 px on a 1920-wide screen) | 12 B |
+| SCROLL   | 0x55 | phone -> TV | Swipe on the pad                       | steps i8 (positive = up, like a mouse wheel)  | 9 B  |
+| KEY      | 0x56 | phone -> TV | Button press, sent 3 times             | key u8, event u16 (same for the 3 copies)     | 11 B |
+
+Keys: 1 click (at the cursor), 2 Back, 3 Home, 4-7 up/down/left/right, 8 OK, 9 volume up,
+10 volume down, 11 mute, 12 play/pause.
+
+The room code is the same one the CouchBox TV app shows. The TV ignores MOVE, SCROLL and KEY
+from a phone it has not accepted, and forgets a phone that sends nothing for 5 s.
+The phone uses Wi-Fi whenever STATUS answers, and falls back to the Bluetooth HID remote otherwise.
+
 ## Timing rules
 
 - No packet from a player for 250 ms: the TV freezes that player's input.

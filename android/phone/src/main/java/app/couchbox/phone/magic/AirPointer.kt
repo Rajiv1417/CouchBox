@@ -15,9 +15,9 @@ import kotlin.math.sqrt
 /**
  * Turns the phone's turning (gyro) into pointer movement, LG Magic Remote style: point the
  * phone's top edge at the TV and move it. Movement is gathered from the sensors and sent to
- * the TV 100 times a second through [remote].
+ * the TV 100 times a second through [onMove] (Wi-Fi or Bluetooth, whichever is connected).
  */
-class AirPointer(context: Context, private val remote: BluetoothRemote) : SensorEventListener {
+class AirPointer(context: Context, private val onMove: (Int, Int) -> Unit) : SensorEventListener {
     private val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val gyro: Sensor? = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val gravity: Sensor? = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -107,6 +107,6 @@ class AirPointer(context: Context, private val remote: BluetoothRemote) : Sensor
             accX -= dx
             accY -= dy
         }
-        if (dx != 0 || dy != 0) remote.move(dx, dy)
+        if (dx != 0 || dy != 0) onMove(dx, dy)
     }
 }

@@ -1,0 +1,422 @@
+package app.couchbox.tv
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.ComponentName
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Choreographer
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.annotation.TargetApi
+import app.couchbox.core.Air
+import app.couchbox.core.AirServer
+import app.couchbox.core.AirSink
+
+/**
+ * The TV end of the Wi-Fi Magic Remote. Once switched on in the TV's accessibility settings it
+ * runs all the time, even when the CouchBox app is closed: it draws a pointer over everything,
+ * taps where the pointer is, scrolls by swiping, and does Back, Home, volume, play/pause and
+ * the arrow keys. Only phones that know the room code are listened to.
+ */
+class CursorService : AccessibilityService(), AirSink {
+
+    companion object {
+        /** True while the service is switched on and running (same process as the TV app). */
+        @Volatile var running = false
+            private set
+
+        /** Phones currently connected over Wi-Fi, for the lobby. */
+        @Volatile var phones = 0
+            private set
+
+        fun isEnabled(context: Context): Boolean {
+            if (running) return true
+            val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+            val full = ComponentName(context, CursorService::class.java)
+            return list.split(':').any {
+                val c = ComponentName.unflattenFromString(it.trim())
+                c != null && c.packageName == full.packageName && c.className == full.className
+            }
+        }
+
+        private var cachedAt = 0L
+        private var cached = false
+
+        /** [isEnabled] for drawing code: asks the system at most every 2 seconds. */
+        fun isEnabledCached(context: Context): Boolean {
+            if (running) return true
+            val now = SystemClock.elapsedRealtime()
+            if (now - cachedAt > 2_000) {
+                cached = isEnabled(context)
+                cachedAt = now
+            }
+            return cached
+        }
+
+        private const val HIDE_AFTER_MS = 5_000L
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var wm: WindowManager? = null
+    private var audio: AudioManager? = null
+    private var cursor: CursorView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var server: AirServer? = null
+
+    private var screenW = 1920
+    private var screenH = 1080
+    private var x = 960f
+    private var y = 540f
+    private var frameQueued = false
+    private var scrollSteps = 0
+    private var scrollQueued = false
+
+    private val hide = Runnable { cursor?.visibility = View.GONE }
+    private val countPhones = object : Runnable {
+        override fun run() {
+            phones = server?.phoneCount() ?: 0
+            main.postDelayed(this, 1_000)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        running = true
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        readScreenSize()
+        x = screenW / 2f
+        y = screenH / 2f
+        addCursor()
+        val name = Build.MODEL?.takeIf { it.isNotBlank() }?.take(16) ?: "CouchBox TV"
+        server = AirServer(roomCode = { RoomCode.get(this) }, tvName = name, sink = this).also { it.start() }
+        main.post(countPhones)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        readScreenSize()
+    }
+
+    override fun onDestroy() {
+        running = false
+        phones = 0
+        server?.stop()
+        server = null
+        main.removeCallbacksAndMessages(null)
+        cursor?.let {
+            try {
+                wm?.removeView(it)
+            } catch (e: Exception) {
+                // already gone
+            }
+        }
+        cursor = null
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------ from phones (network thread)
+
+    override fun move(dx: Int, dy: Int) {
+        main.post {
+            val scale = screenW / 1920f
+            x = (x + dx * scale).coerceIn(0f, screenW - 1f)
+            y = (y + dy * scale).coerceIn(0f, screenH - 1f)
+            showCursor()
+            queueFrame()
+        }
+    }
+
+    override fun scroll(steps: Int) {
+        main.post {
+            showCursor()
+            scrollSteps += steps
+            if (!scrollQueued) {
+                scrollQueued = true
+                main.postDelayed({ doScroll() }, 70)
+            }
+        }
+    }
+
+    override fun key(key: Int) {
+        main.post { onKey(key) }
+    }
+
+    // ------------------------------------------------------------ pointer
+
+    private fun readScreenSize() {
+        val m = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm?.defaultDisplay?.getRealMetrics(m)
+        if (m.widthPixels > 0 && m.heightPixels > 0) {
+            screenW = m.widthPixels
+            screenH = m.heightPixels
+        }
+        val size = cursorSize()
+        params?.let {
+            it.width = size
+            it.height = size
+        }
+        val c = cursor
+        val p = params
+        if (c != null && p != null) {
+            c.size = size
+            c.invalidate()
+            try {
+                wm?.updateViewLayout(c, p)
+            } catch (e: Exception) {
+                // not attached yet
+            }
+        }
+    }
+
+    private fun cursorSize(): Int = (screenW * 0.03f).toInt().coerceAtLeast(28)
+
+    private fun addCursor() {
+        val size = cursorSize()
+        val p = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        )
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = x.toInt()
+        p.y = y.toInt()
+        val v = CursorView(this, size)
+        v.visibility = View.GONE
+        try {
+            wm?.addView(v, p)
+            cursor = v
+            params = p
+        } catch (e: Exception) {
+            // Without the overlay the remote still clicks, scrolls and presses keys; there is just no arrow.
+            cursor = null
+        }
+    }
+
+    private fun showCursor() {
+        val c = cursor ?: return
+        if (c.visibility != View.VISIBLE) {
+            placeCursor()
+            c.visibility = View.VISIBLE
+        }
+        main.removeCallbacks(hide)
+        main.postDelayed(hide, HIDE_AFTER_MS)
+    }
+
+    /** Moves the arrow at most once per screen refresh, however many MOVE packets came in. */
+    private fun queueFrame() {
+        if (frameQueued) return
+        frameQueued = true
+        Choreographer.getInstance().postFrameCallback {
+            frameQueued = false
+            placeCursor()
+        }
+    }
+
+    private fun placeCursor() {
+        val c = cursor ?: return
+        val p = params ?: return
+        p.x = x.toInt()
+        p.y = y.toInt()
+        try {
+            wm?.updateViewLayout(c, p)
+        } catch (e: Exception) {
+            // window went away
+        }
+    }
+
+    // ------------------------------------------------------------ actions
+
+    private fun onKey(key: Int) {
+        when (key) {
+            Air.KEY_CLICK -> {
+                // A click while the arrow is hidden just brings the arrow back, so nothing
+                // unseen gets tapped (as on an LG remote).
+                val c = cursor
+                val wasVisible = c == null || c.visibility == View.VISIBLE
+                showCursor()
+                if (wasVisible) {
+                    c?.pulse()
+                    tap(x, y)
+                }
+            }
+            Air.KEY_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
+            Air.KEY_HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
+            Air.KEY_UP -> arrow(View.FOCUS_UP, 16)
+            Air.KEY_DOWN -> arrow(View.FOCUS_DOWN, 17)
+            Air.KEY_LEFT -> arrow(View.FOCUS_LEFT, 18)
+            Air.KEY_RIGHT -> arrow(View.FOCUS_RIGHT, 19)
+            Air.KEY_OK -> ok()
+            Air.KEY_VOL_UP -> volume(AudioManager.ADJUST_RAISE)
+            Air.KEY_VOL_DOWN -> volume(AudioManager.ADJUST_LOWER)
+            Air.KEY_MUTE -> volume(AudioManager.ADJUST_TOGGLE_MUTE)
+            Air.KEY_PLAY_PAUSE -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
+    }
+
+    private fun tap(px: Float, py: Float) {
+        if (Build.VERSION.SDK_INT < 24) return
+        gesture(px, py, px, py, 50)
+    }
+
+    @TargetApi(24)
+    private fun gesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
+        val path = Path()
+        path.moveTo(x1, y1)
+        if (x2 != x1 || y2 != y1) path.lineTo(x2, y2)
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, ms))
+            .build()
+        try {
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) {
+            // The system refused this gesture; the next one may still work.
+        }
+    }
+
+    /** Wheel up (positive) drags the content down, like a finger on a phone. */
+    private fun doScroll() {
+        scrollQueued = false
+        val steps = scrollSteps
+        scrollSteps = 0
+        if (steps == 0 || Build.VERSION.SDK_INT < 24) return
+        val stepPx = screenH * 0.12f
+        val distance = (steps * stepPx).coerceIn(-screenH * 0.6f, screenH * 0.6f)
+        val startY = y.coerceIn(screenH * 0.1f, screenH * 0.9f)
+        val endY = (startY + distance).coerceIn(4f, screenH - 4f)
+        if (kotlin.math.abs(endY - startY) < 20f) return
+        gesture(x, startY, x, endY, 280)
+    }
+
+    /**
+     * Arrow keys. Android 13+ has system actions for them; older TVs (like this Android 11 one)
+     * move the selection through the accessibility tree, which most TV apps support.
+     */
+    private fun arrow(direction: Int, globalAction: Int) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            performGlobalAction(globalAction)
+            return
+        }
+        val root = rootInActiveWindow ?: return
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused == null) {
+            firstFocusable(root)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            return
+        }
+        focused.focusSearch(direction)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+    }
+
+    private fun ok() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            performGlobalAction(20)   // GLOBAL_ACTION_DPAD_CENTER
+            return
+        }
+        val focused = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null) {
+            if (focused.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            val r = Rect()
+            focused.getBoundsInScreen(r)
+            if (!r.isEmpty) {
+                tap(r.exactCenterX(), r.exactCenterY())
+                return
+            }
+        }
+        tap(x, y)
+    }
+
+    private fun firstFocusable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 300) {
+            val n = queue.removeFirst()
+            seen++
+            if (n.isFocusable && n.isVisibleToUser) return n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    private fun volume(direction: Int) {
+        try {
+            audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+        } catch (e: SecurityException) {
+            // Do Not Disturb can block mute changes.
+        }
+    }
+
+    private fun media(code: Int) {
+        val a = audio ?: return
+        val t = SystemClock.uptimeMillis()
+        a.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        a.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+    }
+
+    // ------------------------------------------------------------ the arrow on screen
+
+    /** A white arrow with a dark outline; its tip is the view's top-left corner, where taps land. */
+    private class CursorView(context: Context, var size: Int) : View(context) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(230, 20, 22, 28)
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val arrow = Path()
+        private var pulseUntil = 0L
+
+        fun pulse() {
+            pulseUntil = SystemClock.uptimeMillis() + 220
+            invalidate()
+            postDelayed({ invalidate() }, 240)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val s = size.toFloat()
+            val stroke = (s * 0.06f).coerceAtLeast(2f)
+            edge.strokeWidth = stroke
+            val o = stroke   // keep the outline inside the view
+            arrow.reset()
+            arrow.moveTo(o, o)
+            arrow.lineTo(o, s * 0.78f)
+            arrow.lineTo(s * 0.26f, s * 0.6f)
+            arrow.lineTo(s * 0.42f, s * 0.92f)
+            arrow.lineTo(s * 0.56f, s * 0.85f)
+            arrow.lineTo(s * 0.41f, s * 0.54f)
+            arrow.lineTo(s * 0.7f, s * 0.54f)
+            arrow.close()
+            // Flashes yellow for a moment on each click.
+            fill.color = if (SystemClock.uptimeMillis() < pulseUntil) Color.rgb(255, 210, 63) else Color.WHITE
+            canvas.drawPath(arrow, fill)
+            canvas.drawPath(arrow, edge)
+        }
+    }
+}

@@ -80,6 +80,14 @@ jobs:
             echo "::error title=Tilt direction::expected roll near +17, got '${roll}'"
             status=1
           fi
+          # Wi-Fi remote: the moves, one Back press (sent 3 times) and the scroll must each arrive once.
+          for want in "AIR move 7 -7" "AIR key 2" "AIR scroll -2"; do
+            n="$(grep -c "^${want}\$" tv-run.log || true)"
+            if [ "$n" != "1" ]; then
+              echo "::error title=Wi-Fi remote::expected '${want}' once, saw ${n}"
+              status=1
+            fi
+          done
           kill %1 2>/dev/null || true
           exit $status
 

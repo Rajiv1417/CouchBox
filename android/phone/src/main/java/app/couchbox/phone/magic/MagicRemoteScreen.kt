@@ -23,7 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,13 +60,13 @@ private val ACCENT = Color(0xFFFFD23F)
 private val GOOD = Color(0xFF3FD17A)
 
 /**
- * LG Magic Remote style controls over Bluetooth: point and move the phone for the cursor,
- * tap the pad to click, swipe it to scroll, plus Back, Home, D-pad, volume and play/pause.
- * Works anywhere on the TV, with no TV app needed.
+ * LG Magic Remote style controls: point and move the phone for the cursor, tap the pad to click,
+ * swipe it to scroll, plus Back, Home, D-pad, volume and play/pause. Goes over Wi-Fi when the TV's
+ * CouchBox Wi-Fi remote answers, otherwise over Bluetooth (no TV app needed).
  */
 @Composable
 fun MagicRemoteScreen(
-    remote: BluetoothRemote,
+    hub: MagicHub,
     pointer: AirPointer,
     onClose: () -> Unit,
     onAllowBluetooth: () -> Unit,
@@ -78,10 +82,16 @@ fun MagicRemoteScreen(
         onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     }
 
-    // The gyro pointer only runs while a TV is connected and this screen is open.
-    val connected = remote.status == BluetoothRemote.Status.CONNECTED
-    DisposableEffect(connected) {
-        if (connected) pointer.start()
+    // Look for the TV on Wi-Fi only while this screen is open.
+    DisposableEffect(Unit) {
+        hub.wifi.start()
+        onDispose { hub.wifi.stop() }
+    }
+
+    // The gyro pointer runs while either link is up.
+    val linked = hub.mode != MagicHub.Mode.NONE
+    DisposableEffect(linked) {
+        if (linked) pointer.start()
         onDispose { pointer.stop() }
     }
 
@@ -91,55 +101,105 @@ fun MagicRemoteScreen(
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onClose) { Text("Close", color = INK) }
         }
-        StatusLine(remote)
+        StatusLine(hub)
         Spacer(Modifier.height(12.dp))
-
-        when (remote.status) {
-            BluetoothRemote.Status.CONNECTED -> Controls(remote, pointer)
-            BluetoothRemote.Status.NEEDS_PERMISSION -> Column {
-                Text("CouchBox needs permission to use Bluetooth to act as a remote.", color = QUIET, fontSize = 15.sp)
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = onAllowBluetooth) { Text("Allow Bluetooth") }
-            }
-            BluetoothRemote.Status.BLUETOOTH_OFF -> Column {
-                Text("Turn on Bluetooth on this phone, then come back.", color = QUIET, fontSize = 15.sp)
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = { remote.start() }) { Text("Try again") }
-            }
-            BluetoothRemote.Status.READY, BluetoothRemote.Status.CONNECTING -> Pairing(remote, onMakeVisible)
-            BluetoothRemote.Status.UNSUPPORTED, BluetoothRemote.Status.ERROR -> Column {
-                Text(remote.message ?: "Bluetooth remote mode is not available.", color = ACCENT, fontSize = 15.sp)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Tell Claude this message: the Wi-Fi version of the pointer (through the CouchBox TV app) can be built instead.",
-                    color = QUIET,
-                    fontSize = 14.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = { remote.start() }) { Text("Try again") }
-            }
-            BluetoothRemote.Status.STARTING -> Text("Starting Bluetooth remote...", color = QUIET, fontSize = 15.sp)
+        if (linked) {
+            Controls(hub, pointer)
+        } else {
+            Setup(hub, onAllowBluetooth, onMakeVisible)
         }
     }
 }
 
 @Composable
-private fun StatusLine(remote: BluetoothRemote) {
-    val (text, color) = when (remote.status) {
-        BluetoothRemote.Status.CONNECTED -> "Connected to ${remote.connectedName ?: "TV"}" to GOOD
-        BluetoothRemote.Status.CONNECTING -> "Connecting..." to ACCENT
-        BluetoothRemote.Status.READY -> "Not connected" to QUIET
-        else -> "" to QUIET
+private fun StatusLine(hub: MagicHub) {
+    val wifi = hub.wifi
+    val bt = hub.bluetooth
+    val (text, color) = when (hub.mode) {
+        MagicHub.Mode.WIFI -> {
+            val ping = if (wifi.pingMs >= 0) "  ·  ${wifi.pingMs} ms" else ""
+            "Wi-Fi  ·  ${wifi.tvName ?: "TV"}$ping" to GOOD
+        }
+        MagicHub.Mode.BLUETOOTH -> "Bluetooth  ·  ${bt.connectedName ?: "TV"}" to GOOD
+        MagicHub.Mode.NONE -> when {
+            bt.status == BluetoothRemote.Status.CONNECTING -> "Connecting over Bluetooth..." to ACCENT
+            wifi.status == WifiRemote.Status.WRONG_CODE -> "TV found on Wi-Fi, but the room code is wrong" to ACCENT
+            else -> "Looking for the TV..." to QUIET
+        }
     }
-    if (text.isNotEmpty()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(8.dp))
-            Text(text, color = color, fontSize = 15.sp)
-            if (remote.status == BluetoothRemote.Status.CONNECTED) {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { remote.disconnect() }) { Text("Disconnect", color = QUIET, fontSize = 13.sp) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = color, fontSize = 15.sp)
+        if (hub.mode == MagicHub.Mode.BLUETOOTH) {
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { bt.disconnect() }) { Text("Disconnect", color = QUIET, fontSize = 13.sp) }
+        }
+    }
+}
+
+/** Shown until the TV answers: the Wi-Fi way first, then Bluetooth. */
+@Composable
+private fun Setup(hub: MagicHub, onAllowBluetooth: () -> Unit, onMakeVisible: () -> Unit) {
+    val wifi = hub.wifi
+    val bt = hub.bluetooth
+    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Text("Wi-Fi (easiest)", color = INK, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        val needCode = wifi.status == WifiRemote.Status.WRONG_CODE || wifi.code.toIntOrNull() == null
+        Text(
+            if (wifi.status == WifiRemote.Status.WRONG_CODE) {
+                "${wifi.tvName ?: "The TV"} says this room code is wrong. Type the code shown in CouchBox on the TV:"
+            } else {
+                "Phone and TV on the same Wi-Fi. On the TV, open CouchBox and switch on \"Wi-Fi remote\" " +
+                    "(one time). The phone finds the TV by itself."
+            },
+            color = QUIET,
+            fontSize = 14.sp,
+        )
+        if (needCode) {
+            Spacer(Modifier.height(8.dp))
+            var typed by remember { mutableStateOf(wifi.code) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { v -> typed = v.filter { it.isDigit() }.take(4) },
+                    label = { Text("Room code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { wifi.setCode(typed) }, enabled = typed.length == 4) { Text("Save") }
             }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        HorizontalDivider(color = PANEL)
+        Spacer(Modifier.height(14.dp))
+        Text("Bluetooth (works without the TV app)", color = INK, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        when (bt.status) {
+            BluetoothRemote.Status.NEEDS_PERMISSION -> {
+                Text("CouchBox needs permission to use Bluetooth to act as a remote.", color = QUIET, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onAllowBluetooth) { Text("Allow Bluetooth") }
+            }
+            BluetoothRemote.Status.BLUETOOTH_OFF -> {
+                Text("Turn on Bluetooth on this phone, then come back.", color = QUIET, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { bt.start() }) { Text("Try again") }
+            }
+            BluetoothRemote.Status.READY, BluetoothRemote.Status.CONNECTING, BluetoothRemote.Status.CONNECTED ->
+                Pairing(bt, onMakeVisible)
+            BluetoothRemote.Status.UNSUPPORTED, BluetoothRemote.Status.ERROR -> {
+                Text(bt.message ?: "Bluetooth remote mode is not available on this phone.", color = QUIET, fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Use Wi-Fi instead (above).", color = QUIET, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { bt.start() }) { Text("Try Bluetooth again", color = QUIET) }
+            }
+            BluetoothRemote.Status.STARTING -> Text("Starting Bluetooth remote...", color = QUIET, fontSize = 14.sp)
         }
     }
 }
@@ -147,16 +207,12 @@ private fun StatusLine(remote: BluetoothRemote) {
 @Composable
 private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
     val context = LocalContext.current
-    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        Text("First time: pair this phone with the TV", color = INK, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+    Column {
         Text(
             "Android TV hides phones in its own Add accessory list, so pair from the phone:\n\n" +
-                "1. Keep this screen open.\n" +
-                "2. Make the TV visible: in the CouchBox TV app press \"Make TV visible\", " +
-                "or open Settings > Remotes & Accessories > Add accessory on the TV and leave it open.\n" +
-                "3. Tap \"Open Bluetooth settings\" below, then Pair new device, pick your TV and confirm the code on both.\n" +
-                "4. Come back here and tap your TV in the list below.\n\n" +
+                "1. Make the TV visible: open Settings > Remotes & Accessories > Add accessory on the TV and leave it open.\n" +
+                "2. Tap \"Open Bluetooth settings\" below, then Pair new device, pick your TV and confirm the code on both.\n" +
+                "3. Come back here and tap your TV in the list below.\n\n" +
                 "After that it connects by itself every time.",
             color = QUIET,
             fontSize = 14.sp,
@@ -176,7 +232,7 @@ private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
         TextButton(onClick = onMakeVisible, modifier = Modifier.fillMaxWidth()) {
             Text("Also make this phone visible (if the TV is searching)", color = QUIET, fontSize = 13.sp)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Already paired? Tap your TV:", color = INK, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
@@ -212,7 +268,7 @@ private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
 }
 
 @Composable
-private fun Controls(remote: BluetoothRemote, pointer: AirPointer) {
+private fun Controls(hub: MagicHub, pointer: AirPointer) {
     val view = LocalView.current
     val buzz = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
     var pointerOn by remember { mutableStateOf(pointer.enabled) }
@@ -220,9 +276,9 @@ private fun Controls(remote: BluetoothRemote, pointer: AirPointer) {
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundKey("Back", 64.dp) { buzz(); remote.tapConsumer(Hid.CC_BACK) }
-            RoundKey("Home", 64.dp) { buzz(); remote.tapConsumer(Hid.CC_HOME) }
-            RoundKey("Mute", 64.dp) { buzz(); remote.tapConsumer(Hid.CC_MUTE) }
+            RoundKey("Back", 64.dp) { buzz(); hub.key(RemoteKey.BACK) }
+            RoundKey("Home", 64.dp) { buzz(); hub.key(RemoteKey.HOME) }
+            RoundKey("Mute", 64.dp) { buzz(); hub.key(RemoteKey.MUTE) }
         }
         Spacer(Modifier.height(12.dp))
 
@@ -244,11 +300,11 @@ private fun Controls(remote: BluetoothRemote, pointer: AirPointer) {
                         scrollAcc += dragAmount
                         val step = 36f
                         while (scrollAcc >= step) {
-                            remote.wheel(1)
+                            hub.wheel(1)
                             scrollAcc -= step
                         }
                         while (scrollAcc <= -step) {
-                            remote.wheel(-1)
+                            hub.wheel(-1)
                             scrollAcc += step
                         }
                     }
@@ -262,7 +318,7 @@ private fun Controls(remote: BluetoothRemote, pointer: AirPointer) {
                         },
                         onTap = {
                             buzz()
-                            remote.click()
+                            hub.click()
                         },
                     )
                 },
@@ -279,18 +335,18 @@ private fun Controls(remote: BluetoothRemote, pointer: AirPointer) {
 
         // D-pad.
         Box(modifier = Modifier.size(196.dp).align(Alignment.CenterHorizontally)) {
-            RoundKey("▲", 58.dp, Modifier.align(Alignment.TopCenter)) { buzz(); remote.tapKey(Hid.KEY_UP) }
-            RoundKey("▼", 58.dp, Modifier.align(Alignment.BottomCenter)) { buzz(); remote.tapKey(Hid.KEY_DOWN) }
-            RoundKey("◀", 58.dp, Modifier.align(Alignment.CenterStart)) { buzz(); remote.tapKey(Hid.KEY_LEFT) }
-            RoundKey("▶", 58.dp, Modifier.align(Alignment.CenterEnd)) { buzz(); remote.tapKey(Hid.KEY_RIGHT) }
-            RoundKey("OK", 72.dp, Modifier.align(Alignment.Center), ACCENT, Color(0xFF14161C)) { buzz(); remote.tapKey(Hid.KEY_ENTER) }
+            RoundKey("▲", 58.dp, Modifier.align(Alignment.TopCenter)) { buzz(); hub.key(RemoteKey.UP) }
+            RoundKey("▼", 58.dp, Modifier.align(Alignment.BottomCenter)) { buzz(); hub.key(RemoteKey.DOWN) }
+            RoundKey("◀", 58.dp, Modifier.align(Alignment.CenterStart)) { buzz(); hub.key(RemoteKey.LEFT) }
+            RoundKey("▶", 58.dp, Modifier.align(Alignment.CenterEnd)) { buzz(); hub.key(RemoteKey.RIGHT) }
+            RoundKey("OK", 72.dp, Modifier.align(Alignment.Center), ACCENT, Color(0xFF14161C)) { buzz(); hub.key(RemoteKey.OK) }
         }
         Spacer(Modifier.height(12.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundKey("Vol −", 64.dp) { buzz(); remote.tapConsumer(Hid.CC_VOLUME_DOWN) }
-            RoundKey("⏯", 64.dp) { buzz(); remote.tapConsumer(Hid.CC_PLAY_PAUSE) }
-            RoundKey("Vol +", 64.dp) { buzz(); remote.tapConsumer(Hid.CC_VOLUME_UP) }
+            RoundKey("Vol −", 64.dp) { buzz(); hub.key(RemoteKey.VOL_DOWN) }
+            RoundKey("⏯", 64.dp) { buzz(); hub.key(RemoteKey.PLAY_PAUSE) }
+            RoundKey("Vol +", 64.dp) { buzz(); hub.key(RemoteKey.VOL_UP) }
         }
         Spacer(Modifier.height(10.dp))
 
