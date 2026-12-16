@@ -111,12 +111,20 @@ class WifiRemote(context: Context) : RemoteLink {
 
     // ------------------------------------------------------------ sending
 
+    /** Called from the pointer's own thread, never the UI thread. */
     override fun move(dx: Int, dy: Int) {
         if (connected) send(Air.move(seq.incrementAndGet(), dx, dy))
     }
 
     override fun wheel(steps: Int) {
-        if (connected) send(Air.scroll(seq.incrementAndGet(), steps))
+        // Called from the UI thread; network sends must not run there.
+        if (!connected) return
+        val bytes = Air.scroll(seq.incrementAndGet(), steps)
+        try {
+            worker?.execute { send(bytes) }
+        } catch (e: Exception) {
+            // stopping
+        }
     }
 
     override fun click() = sendKey(Air.KEY_CLICK)

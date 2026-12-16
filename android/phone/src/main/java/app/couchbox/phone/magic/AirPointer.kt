@@ -42,7 +42,14 @@ class AirPointer(context: Context, private val onMove: (Int, Int) -> Unit) : Sen
     fun start() {
         if (gyro == null || scheduler != null) return
         lastNs = 0L
-        sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST)
+        // FASTEST needs HIGH_SAMPLING_RATE_SENSORS on Android 12+ (declared in the manifest);
+        // if a phone still refuses, the GAME rate (about 50 a second) is plenty for a pointer.
+        val fast = try {
+            sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST)
+        } catch (e: SecurityException) {
+            false
+        }
+        if (!fast) sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
         gravity?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         val s = Executors.newSingleThreadScheduledExecutor()
         s.scheduleAtFixedRate({ flush() }, 10, 10, TimeUnit.MILLISECONDS)
