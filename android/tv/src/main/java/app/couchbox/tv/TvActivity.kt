@@ -1,7 +1,12 @@
 package app.couchbox.tv
 
+import android.Manifest
 import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -91,6 +96,8 @@ class TvActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (inLobby && controller.lobbyFocus == GameController.Focus.UPDATE) {
                     updateAction()
+                } else if (inLobby && controller.lobbyFocus == GameController.Focus.PAIR) {
+                    makeVisible()
                 } else {
                     controller.onOk(s.snapshot())
                 }
@@ -107,6 +114,50 @@ class TvActivity : Activity() {
             KeyEvent.KEYCODE_BACK -> if (controller.onBack()) return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * Makes the TV visible over Bluetooth for 3 minutes, so a phone can pair with it from its own
+     * Bluetooth settings (Android TV hides phones in its Add accessory list).
+     */
+    private fun makeVisible() {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE), REQ_BT_PERMISSION)
+            return
+        }
+        try {
+            startActivityForResult(
+                Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180),
+                REQ_VISIBLE,
+            )
+            controller.pairStatus = "Asking the TV to become visible..."
+        } catch (e: ActivityNotFoundException) {
+            controller.pairStatus = "Not allowed on this TV: use Settings > Remotes & Accessories > Add accessory"
+        } catch (e: SecurityException) {
+            controller.pairStatus = "Bluetooth permission missing: ${e.message ?: ""}".take(80)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VISIBLE) return
+        controller.pairStatus = if (resultCode > 0) {
+            "Visible for 3 minutes: on the phone, Bluetooth settings > Pair new device > this TV"
+        } else {
+            "Not made visible. Press OK to try again"
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_BT_PERMISSION && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) makeVisible()
+    }
+
+    private companion object {
+        const val REQ_VISIBLE = 41
+        const val REQ_BT_PERMISSION = 42
     }
 
     /** OK on the update button: check, install, or open the install permission. */

@@ -31,7 +31,9 @@ native Kotlin. The Godot version is in the git history.
    LG Magic Remote style. Point the phone's top edge at the TV and move it to move the TV's own cursor anywhere
    (home screen, YouTube, settings); tap the pad to click, swipe it to scroll; Back, Home, D-pad + OK, volume, mute,
    play/pause. Uses Android's Bluetooth HID Device profile (Android 9+); some phone makers switch it off, and the
-   screen says so. Pair once from the TV: Settings > Remotes & Accessories > Add accessory.
+   screen says so. Android TV hides phones in its own Add accessory list, so pair once from the phone: open Magic
+   Remote, make the TV visible ("Make TV visible" in the CouchBox TV app, or leave the TV on Settings > Remotes &
+   Accessories > Add accessory), then phone Bluetooth settings > Pair new device > the TV, and tap the TV in Magic Remote.
 
 In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare and the update button; OK or A starts.
 

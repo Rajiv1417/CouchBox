@@ -25,7 +25,7 @@ class GameController(
     enum class Screen { LOBBY, MAZE, BALLOONS }
 
     /** Which lobby item the TV remote's OK acts on; the arrow keys move between them. */
-    enum class Focus { MAZE, BALLOONS, UPDATE }
+    enum class Focus { MAZE, BALLOONS, UPDATE, PAIR }
 
     data class LevelResult(val seconds: Float, val best: Float, val newBest: Boolean)
 
@@ -41,7 +41,7 @@ class GameController(
     var lobbyFocus = Focus.MAZE
         set(value) {
             field = value
-            if (value != Focus.UPDATE) lastGameFocus = value
+            if (value == Focus.MAZE || value == Focus.BALLOONS) lastGameFocus = value
         }
     private var lastGameFocus = Focus.MAZE
 
@@ -49,6 +49,9 @@ class GameController(
         val all = Focus.values()
         lobbyFocus = all[(lobbyFocus.ordinal + step + all.size) % all.size]
     }
+
+    /** Line under the "Make TV visible" button; set by the activity. */
+    @Volatile var pairStatus: String? = null
 
     /** 0..1, how hard the screen is shaking right now. */
     var shake = 0f
@@ -99,7 +102,7 @@ class GameController(
     fun onOk(players: List<PlayerView>): Boolean {
         return when (screen) {
             Screen.LOBBY -> {
-                val game = if (lobbyFocus == Focus.UPDATE) lastGameFocus else lobbyFocus
+                val game = if (lobbyFocus == Focus.MAZE || lobbyFocus == Focus.BALLOONS) lobbyFocus else lastGameFocus
                 if (game == Focus.MAZE && players.isEmpty()) return false
                 startGame(game, players.firstOrNull()?.slot ?: -1)
                 true

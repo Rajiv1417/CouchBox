@@ -146,19 +146,36 @@ private fun StatusLine(remote: BluetoothRemote) {
 
 @Composable
 private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
+    val context = LocalContext.current
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        Text("First time: pair the TV with this phone", color = INK, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("First time: pair this phone with the TV", color = INK, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         Text(
-            "1. Tap the button below so the TV can see this phone.\n" +
-                "2. On the TV: Settings > Remotes & Accessories > Add accessory.\n" +
-                "3. Pick this phone in the TV's list and accept the pairing on both.\n" +
-                "It connects by itself after that, every time.",
+            "Android TV hides phones in its own Add accessory list, so pair from the phone:\n\n" +
+                "1. Keep this screen open.\n" +
+                "2. Make the TV visible: in the CouchBox TV app press \"Make TV visible\", " +
+                "or open Settings > Remotes & Accessories > Add accessory on the TV and leave it open.\n" +
+                "3. Tap \"Open Bluetooth settings\" below, then Pair new device, pick your TV and confirm the code on both.\n" +
+                "4. Come back here and tap your TV in the list below.\n\n" +
+                "After that it connects by itself every time.",
             color = QUIET,
             fontSize = 14.sp,
         )
         Spacer(Modifier.height(10.dp))
-        Button(onClick = onMakeVisible, modifier = Modifier.fillMaxWidth()) { Text("Make this phone visible to the TV") }
+        Button(
+            onClick = {
+                try {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                } catch (e: Exception) {
+                    // No settings screen to open; the steps above still apply.
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Open Bluetooth settings") }
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = onMakeVisible, modifier = Modifier.fillMaxWidth()) {
+            Text("Also make this phone visible (if the TV is searching)", color = QUIET, fontSize = 13.sp)
+        }
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Already paired? Tap your TV:", color = INK, fontSize = 15.sp, fontWeight = FontWeight.Bold)

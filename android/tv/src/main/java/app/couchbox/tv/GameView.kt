@@ -195,6 +195,7 @@ class GameView(
         drawMazeCard(canvas, players)
         drawBalloonCard(canvas, players)
         drawUpdateButton(canvas)
+        drawPairButton(canvas)
         if (server.debugVisible) drawDebug(canvas, players)
     }
 
@@ -630,9 +631,27 @@ class GameView(
         if (hint != null) centered(canvas, hint, 645f, 24f, quiet)
     }
 
+    /** "Make TV visible" for pairing a phone as a Bluetooth Magic Remote. */
+    private fun drawPairButton(canvas: Canvas) {
+        val left = 760f
+        val right = 1180f
+        val top = 566f
+        val bottom = 618f
+        fill.color = Color.parseColor("#232733")
+        fill.alpha = 255
+        canvas.drawRoundRect(left, top, right, bottom, 26f, 26f, fill)
+        val title = "Make TV visible for Magic Remote"
+        bold.textSize = 23f
+        label(canvas, title, (left + right) / 2f - bold.measureText(title) / 2f, top + 34f, 23f, ink, b = true)
+        if (controller.lobbyFocus == GameController.Focus.PAIR) focusRing(canvas, left, top, right, bottom, 26f)
+        val status = controller.pairStatus ?: "Pair a phone as a Bluetooth air mouse (one time)"
+        text.textSize = 20f
+        label(canvas, status.take(90), 970f - text.measureText(status.take(90)) / 2f, bottom + 30f, 20f, quiet)
+    }
+
     private fun drawCrash(canvas: Canvas, crash: String) {
         val lines = crash.lines().take(9)
-        val top = 620f
+        val top = 700f
         fill.color = Color.argb(200, 60, 0, 0)
         canvas.drawRect(1100f, top, 1880f, top + 40f + lines.size * 28f, fill)
         label(canvas, "Last run crashed. Please send a photo of this:", 1115f, top + 30f, 22f, colors[0], b = true)

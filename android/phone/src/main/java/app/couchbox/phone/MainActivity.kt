@@ -159,6 +159,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         motion.start()
+        // Back from the phone's Bluetooth settings: pick up a newly paired TV.
+        bluetoothRemote?.refreshPaired()
         // Back from the "install unknown apps" screen: carry on with the update if it is now allowed.
         if (updates.phase == UpdateManager.Phase.NEEDS_PERMISSION && updates.canInstall()) {
             updates.downloadAndInstall()
