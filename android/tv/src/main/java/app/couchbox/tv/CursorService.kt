@@ -265,7 +265,9 @@ class CursorService : AccessibilityService(), AirSink {
                 showCursor()
                 if (wasVisible) {
                     c?.pulse()
-                    tap(x, y)
+                    // Press whatever is under the arrow the way OK does; a touch tap only as a
+                    // fallback, because TV home screens treat a touch as "highlight" first.
+                    if (!clickNodeAt(x.toInt(), y.toInt())) tap(x, y)
                 }
             }
             Air.KEY_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -368,6 +370,35 @@ class CursorService : AccessibilityService(), AirSink {
             }
         }
         tap(x, y)
+    }
+
+    /** Clicks the smallest clickable item on screen that contains (px, py). False if none took it. */
+    private fun clickNodeAt(px: Int, py: Int): Boolean {
+        val root = rootInActiveWindow ?: return false
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = Long.MAX_VALUE
+        val r = Rect()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 600) {
+            val n = queue.removeFirst()
+            seen++
+            n.getBoundsInScreen(r)
+            if (!r.contains(px, py) || !n.isVisibleToUser) continue
+            if (n.isClickable && n.isEnabled) {
+                val area = r.width().toLong() * r.height().toLong()
+                if (area in 1 until bestArea) {
+                    best = n
+                    bestArea = area
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        val target = best ?: return false
+        // A full-screen "clickable" is usually the app's whole surface (games, YouTube): touch instead.
+        if (bestArea >= screenW.toLong() * screenH.toLong() * 8 / 10) return false
+        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun firstFocusable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
