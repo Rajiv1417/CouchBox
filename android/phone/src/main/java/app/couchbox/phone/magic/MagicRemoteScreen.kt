@@ -282,14 +282,15 @@ private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
 }
 
 // Google TV remote look.
-private val G_BG = Color(0xFF202124)
-private val G_PAD = Color(0xFF3C4043)
-private val G_KEY = Color(0xFF3C4043)
-private val G_LIGHT = Color(0xFFE8EAED)
-private val G_DIM = Color(0xFF9AA0A6)
-private val G_OK = Color(0xFF5F6368)
+private val G_BG = Color(0xFFFFFFFF)
+private val G_PAD = Color(0xFFEFEFEF)
+private val G_KEY = Color(0xFFEFEFEF)
+private val G_LIGHT = Color(0xFF202124)     // icons and text
+private val G_DIM = Color(0xFF5F6368)
+private val G_OK = Color(0xFF757575)
+private val G_DARK = Color(0xFF202124)      // the round play/pause key
 
-private enum class Glyph { CLOSE, MORE, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
+private enum class Glyph { CLOSE, MORE, POWER, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
 
 /** Simple line icons, drawn so the app needs no icon library. */
 @Composable
@@ -302,6 +303,10 @@ private fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, rotation: Float = 0f
             Glyph.CLOSE -> {
                 drawLine(color, p(0.2f, 0.2f), p(0.8f, 0.8f), st.width, StrokeCap.Round)
                 drawLine(color, p(0.8f, 0.2f), p(0.2f, 0.8f), st.width, StrokeCap.Round)
+            }
+            Glyph.POWER -> {
+                drawArc(color, -60f, 300f, false, p(0.2f, 0.22f), androidx.compose.ui.geometry.Size(w * 0.6f, w * 0.6f), style = Stroke(w * 0.08f, cap = StrokeCap.Round))
+                drawLine(color, p(0.5f, 0.12f), p(0.5f, 0.48f), w * 0.08f, StrokeCap.Round)
             }
             Glyph.MORE -> for (y in listOf(0.2f, 0.5f, 0.8f)) drawCircle(color, w * 0.08f, p(0.5f, y))
             Glyph.KEYBOARD -> {
@@ -373,7 +378,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     val buzz = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
     var pointerOn by remember { mutableStateOf(pointer.enabled) }
     var speed by remember { mutableFloatStateOf(pointer.sensitivity) }
-    var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad", false)) }
+    var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad2", true)) }
     var menuOpen by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
 
@@ -394,13 +399,16 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(name.uppercase(), color = G_LIGHT, fontSize = 20.sp, maxLines = 1)
+                Text(name, color = G_LIGHT, fontSize = 20.sp, maxLines = 1)
                 Text(via, color = G_DIM, fontSize = 12.sp)
             }
             if (hub.mode == MagicHub.Mode.WIFI) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable { typing = !typing }, contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.KEYBOARD, if (typing) ACCENT else G_LIGHT, 28.dp)
+                    GlyphIcon(Glyph.KEYBOARD, if (typing) Color(0xFF1A73E8) else G_LIGHT, 28.dp)
                 }
+            }
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable { buzz(); hub.key(RemoteKey.POWER) }, contentAlignment = Alignment.Center) {
+                GlyphIcon(Glyph.POWER, G_LIGHT, 26.dp)
             }
             Box {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
@@ -411,7 +419,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
                         text = { Text(if (dpad) "Use touchpad" else "Use D-pad") },
                         onClick = {
                             dpad = !dpad
-                            prefs.edit().putBoolean("remote_dpad", dpad).apply()
+                            prefs.edit().putBoolean("remote_dpad2", dpad).apply()
                             menuOpen = false
                         },
                     )
@@ -476,7 +484,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             GKey(68.dp, onTap = { buzz(); hub.key(RemoteKey.BACK) }) { GlyphIcon(Glyph.BACK, G_LIGHT, 28.dp) }
             GKey(86.dp, onTap = { buzz(); hub.key(RemoteKey.HOME) }) { GlyphIcon(Glyph.HOME, G_LIGHT, 30.dp) }
-            GKey(68.dp, background = G_LIGHT, onTap = { buzz(); hub.key(RemoteKey.PLAY_PAUSE) }) { GlyphIcon(Glyph.PLAY_PAUSE, G_BG, 28.dp) }
+            GKey(68.dp, background = G_DARK, onTap = { buzz(); hub.key(RemoteKey.PLAY_PAUSE) }) { GlyphIcon(Glyph.PLAY_PAUSE, Color.White, 28.dp) }
         }
         Spacer(Modifier.height(18.dp))
 
@@ -563,11 +571,11 @@ private fun TouchPad(hub: MagicHub, pointer: AirPointer, pointerOn: Boolean, buz
                         .offset((d.x).toDp() - 28.dp, (d.y).toDp() - 28.dp)
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(G_LIGHT),
+                        .background(G_OK),
                 )
             }
         } else {
-            Box(Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(G_LIGHT))
+            Box(Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(G_OK))
         }
         Text(
             if (pointerOn) "Swipe for arrows · tap to click\nPoint the phone at the TV to move the arrow" else "Swipe for arrows · tap for OK",

@@ -17,6 +17,7 @@ enum class RemoteKey(val air: Int) {
     PLAY_PAUSE(Air.KEY_PLAY_PAUSE),
     BACKSPACE(Air.KEY_BACKSPACE),
     ENTER(Air.KEY_ENTER),
+    POWER(Air.KEY_POWER),
 }
 
 /** One way of steering the TV: the Wi-Fi link to the CouchBox cursor service, or Bluetooth HID. */

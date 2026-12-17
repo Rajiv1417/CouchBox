@@ -47,6 +47,7 @@ object Air {
     const val KEY_PLAY_PAUSE = 12
     const val KEY_BACKSPACE = 13
     const val KEY_ENTER = 14
+    const val KEY_POWER = 15
 
     /** A phone that sends nothing (not even HELLO) for this long has to say HELLO again. */
     const val TIMEOUT_MS = 5_000L

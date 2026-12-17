@@ -259,6 +259,7 @@ class BluetoothRemote(context: Context) : RemoteLink {
             RemoteKey.PLAY_PAUSE -> tapConsumer(Hid.CC_PLAY_PAUSE)
             RemoteKey.BACKSPACE -> tapKey(Hid.KEY_BACKSPACE)
             RemoteKey.ENTER -> tapKey(Hid.KEY_ENTER)
+            RemoteKey.POWER -> tapConsumer(0x30)
         }
     }
 

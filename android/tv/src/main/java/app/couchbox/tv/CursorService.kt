@@ -286,6 +286,8 @@ class CursorService : AccessibilityService(), AirSink {
             Air.KEY_VOL_DOWN -> volume(AudioManager.ADJUST_LOWER)
             Air.KEY_MUTE -> volume(AudioManager.ADJUST_TOGGLE_MUTE)
             Air.KEY_PLAY_PAUSE -> media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            // The TV's own power menu (turn off / restart), as long-pressing power does.
+            Air.KEY_POWER -> performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
         }
     }
 
