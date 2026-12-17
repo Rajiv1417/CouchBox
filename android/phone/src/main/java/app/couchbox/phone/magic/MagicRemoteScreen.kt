@@ -375,7 +375,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("couchbox", Context.MODE_PRIVATE) }
     val view = LocalView.current
-    val buzz = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+    val buzz: () -> Unit = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
     var pointerOn by remember { mutableStateOf(pointer.enabled) }
     var speed by remember { mutableFloatStateOf(pointer.sensitivity) }
     var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad2", true)) }
