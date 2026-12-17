@@ -21,6 +21,15 @@
             <action android:name="android.settings.INPUT_METHOD_SETTINGS" />
         </intent>
         <package android:name="com.android.tv.settings" />
+        <!-- To open an app tile from the home screen directly. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <uses-feature

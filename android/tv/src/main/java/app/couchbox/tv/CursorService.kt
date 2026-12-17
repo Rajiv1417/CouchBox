@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
@@ -72,6 +73,7 @@ class CursorService : AccessibilityService(), AirSink {
         }
 
         private const val HIDE_AFTER_MS = 5_000L
+        private const val YOUTUBE_TV = "com.google.android.youtube.tv"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -403,17 +405,63 @@ class CursorService : AccessibilityService(), AirSink {
      * is nothing to highlight (games, YouTube's own screens).
      */
     private fun clickAtArrow() {
+        val pkg = rootInActiveWindow?.packageName?.toString()
+        // YouTube draws its own screen with nothing to highlight: there a touch only selects a
+        // tile, so touch it and then press OK, which is what opens it.
+        if (pkg == YOUTUBE_TV && KeyService.instance != null) {
+            tap(x, y)
+            main.postDelayed({ press(KeyEvent.KEYCODE_DPAD_CENTER) }, 180)
+            return
+        }
         val node = focusableAt(x.toInt(), y.toInt())
         if (node == null) {
             if (!clickNodeAt(x.toInt(), y.toInt())) tap(x, y)
             return
         }
+        // An app tile on the home screen: start that app directly (the home screen answers a
+        // pointer click with its options menu).
+        if (launchAppTile(node)) return
         if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         main.postDelayed({
             if (!press(KeyEvent.KEYCODE_DPAD_CENTER)) {
                 if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !clickNodeAt(x.toInt(), y.toInt())) tap(x, y)
             }
         }, 40)
+    }
+
+    /** If [node] (or something inside it) is labelled with an installed app's name, opens that app. */
+    private fun launchAppTile(node: AccessibilityNodeInfo): Boolean {
+        val labels = HashSet<String>()
+        collectLabels(node, labels, 0)
+        if (labels.isEmpty()) return false
+        val pm = packageManager
+        val apps = try {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0) +
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        } catch (e: Exception) {
+            return false
+        }
+        val match = apps.firstOrNull { ri ->
+            val name = ri.loadLabel(pm)?.toString()?.trim()?.lowercase() ?: return@firstOrNull false
+            name.isNotEmpty() && name in labels
+        } ?: return false
+        val pkgName = match.activityInfo.packageName
+        val launch = pm.getLeanbackLaunchIntentForPackage(pkgName) ?: pm.getLaunchIntentForPackage(pkgName) ?: return false
+        return try {
+            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun collectLabels(n: AccessibilityNodeInfo, out: MutableSet<String>, depth: Int) {
+        n.text?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        n.contentDescription?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        if (depth >= 3) return
+        for (i in 0 until n.childCount) n.getChild(i)?.let { collectLabels(it, out, depth + 1) }
     }
 
     /** The smallest visible focusable item containing (px, py), not counting full-screen surfaces. */
