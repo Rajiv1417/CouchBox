@@ -149,6 +149,8 @@ class GameController(
         screen = Screen.MAZE
         server.recalibrateAll()
         server.setScreen(Proto.SCREEN_MAZE)
+        // The phone turns sideways for the maze; level it again once it has turned.
+        recalibrateIn = 1.0f
     }
 
     private fun loadLevel() {
@@ -167,7 +169,13 @@ class GameController(
         }
     }
 
+    private var recalibrateIn = 0f
+
     private fun updateMaze(dt: Float, players: List<PlayerView>, aPressedBy: List<Int>) {
+        if (recalibrateIn > 0f) {
+            recalibrateIn -= dt
+            if (recalibrateIn <= 0f) server.recalibrateAll()
+        }
         val g = maze ?: return
         var me = players.firstOrNull { it.slot == controllerSlot }
         if (me == null && players.isNotEmpty()) {

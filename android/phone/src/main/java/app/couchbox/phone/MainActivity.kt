@@ -9,6 +9,11 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -130,9 +135,28 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = BG) {
-                    val hub = magicHub
-                    val pointer = airPointer
+                val hub = magicHub
+                val pointer = airPointer
+                val remoteLinked = magicOpen.value && hub != null && hub.mode != MagicHub.Mode.NONE
+                // Portrait everywhere except while playing a game that wants the phone sideways
+                // (Marble Maze). Gubbare is played upright.
+                val wantOrientation = when {
+                    magicOpen.value -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    client.state == LinkState.CONNECTED && client.screenId == Proto.SCREEN_MAZE ->
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                SideEffect {
+                    if (requestedOrientation != wantOrientation) requestedOrientation = wantOrientation
+                    // Dark status-bar icons on the white remote, light ones elsewhere.
+                    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = remoteLinked
+                }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = if (remoteLinked) Color.White else BG,
+                ) {
+                  // Keep everything clear of the status bar, the navigation bar and any notch.
+                  Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     if (magicOpen.value && hub != null && pointer != null) {
                         MagicRemoteScreen(
                             hub = hub,
@@ -158,6 +182,7 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                  }
                 }
             }
         }
@@ -431,11 +456,7 @@ fun PadButton(label: String, color: Color, bit: Int, client: CouchClient, modifi
 fun KidsPad(client: CouchClient) {
     val color = PLAYER_COLORS[client.playerSlot.coerceIn(0, PLAYER_COLORS.size - 1)]
     val context = LocalContext.current
-    DisposableEffect(Unit) {
-        val activity = context as? Activity
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
-    }
+
     var pressed by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier

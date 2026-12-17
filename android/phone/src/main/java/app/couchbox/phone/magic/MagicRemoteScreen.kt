@@ -89,12 +89,6 @@ fun MagicRemoteScreen(
     val context = LocalContext.current
     BackHandler(onBack = onClose)
 
-    // A remote is held upright, so this screen is portrait.
-    DisposableEffect(Unit) {
-        val activity = context as? Activity
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
-    }
 
     // Look for the TV on Wi-Fi only while this screen is open.
     DisposableEffect(Unit) {
