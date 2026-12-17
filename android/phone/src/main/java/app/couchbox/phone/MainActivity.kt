@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
                             hasMotion = motion.hasRotation,
                             savedIp = savedIp,
                             savedCode = savedCode,
-                            update = UpdateUi(updates, updateTick.intValue) { updates.openInstallPermission(this) },
+                            update = UpdateUi(updates, updateTick.intValue) { updates.openInstallPermission(this@MainActivity) },
                             onMagicRemote = { openMagicRemote() },
                             onSave = { ip, code ->
                                 prefs.edit().putString("ip", ip).putString("code", code).apply()
