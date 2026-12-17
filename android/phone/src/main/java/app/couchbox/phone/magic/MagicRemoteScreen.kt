@@ -1,5 +1,19 @@
 package app.couchbox.phone.magic
 
+import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.HapticFeedbackConstants
@@ -95,6 +109,10 @@ fun MagicRemoteScreen(
         onDispose { pointer.stop() }
     }
 
+    if (linked) {
+        Controls(hub, pointer, onClose)
+        return
+    }
     Column(modifier = Modifier.fillMaxSize().background(BG).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Magic Remote", color = INK, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -103,11 +121,7 @@ fun MagicRemoteScreen(
         }
         StatusLine(hub)
         Spacer(Modifier.height(12.dp))
-        if (linked) {
-            Controls(hub, pointer)
-        } else {
-            Setup(hub, onAllowBluetooth, onMakeVisible)
-        }
+        Setup(hub, onAllowBluetooth, onMakeVisible)
     }
 }
 
@@ -267,120 +281,167 @@ private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
     }
 }
 
+// Google TV remote look.
+private val G_BG = Color(0xFF202124)
+private val G_PAD = Color(0xFF3C4043)
+private val G_KEY = Color(0xFF3C4043)
+private val G_LIGHT = Color(0xFFE8EAED)
+private val G_DIM = Color(0xFF9AA0A6)
+private val G_OK = Color(0xFF5F6368)
+
+private enum class Glyph { CLOSE, MORE, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
+
+/** Simple line icons, drawn so the app needs no icon library. */
 @Composable
-private fun Controls(hub: MagicHub, pointer: AirPointer) {
+private fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, rotation: Float = 0f) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val st = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun p(x: Float, y: Float) = Offset(x * w, y * w)
+        when (glyph) {
+            Glyph.CLOSE -> {
+                drawLine(color, p(0.2f, 0.2f), p(0.8f, 0.8f), st.width, StrokeCap.Round)
+                drawLine(color, p(0.8f, 0.2f), p(0.2f, 0.8f), st.width, StrokeCap.Round)
+            }
+            Glyph.MORE -> for (y in listOf(0.2f, 0.5f, 0.8f)) drawCircle(color, w * 0.08f, p(0.5f, y))
+            Glyph.KEYBOARD -> {
+                drawRoundRect(color, p(0.08f, 0.25f), androidx.compose.ui.geometry.Size(w * 0.84f, w * 0.5f), androidx.compose.ui.geometry.CornerRadius(w * 0.08f), style = Stroke(w * 0.07f))
+                for (row in 0..1) for (col in 0..3) drawCircle(color, w * 0.035f, p(0.24f + col * 0.17f, 0.4f + row * 0.13f))
+                drawLine(color, p(0.32f, 0.64f), p(0.68f, 0.64f), w * 0.06f, StrokeCap.Round)
+            }
+            Glyph.BACK -> {
+                drawLine(color, p(0.2f, 0.5f), p(0.8f, 0.5f), st.width, StrokeCap.Round)
+                drawPath(Path().apply { moveTo(0.45f * w, 0.25f * w); lineTo(0.2f * w, 0.5f * w); lineTo(0.45f * w, 0.75f * w) }, color, style = st)
+            }
+            Glyph.HOME -> drawPath(
+                Path().apply {
+                    moveTo(0.2f * w, 0.85f * w); lineTo(0.2f * w, 0.45f * w); lineTo(0.5f * w, 0.18f * w)
+                    lineTo(0.8f * w, 0.45f * w); lineTo(0.8f * w, 0.85f * w); lineTo(0.6f * w, 0.85f * w)
+                    lineTo(0.6f * w, 0.62f * w); lineTo(0.4f * w, 0.62f * w); lineTo(0.4f * w, 0.85f * w); close()
+                },
+                color, style = st,
+            )
+            Glyph.PLAY_PAUSE -> {
+                drawPath(Path().apply { moveTo(0.15f * w, 0.25f * w); lineTo(0.5f * w, 0.5f * w); lineTo(0.15f * w, 0.75f * w); close() }, color)
+                drawLine(color, p(0.65f, 0.27f), p(0.65f, 0.73f), w * 0.1f, StrokeCap.Round)
+                drawLine(color, p(0.85f, 0.27f), p(0.85f, 0.73f), w * 0.1f, StrokeCap.Round)
+            }
+            Glyph.MUTE, Glyph.VOL_DOWN, Glyph.VOL_UP -> {
+                drawPath(
+                    Path().apply {
+                        moveTo(0.12f * w, 0.4f * w); lineTo(0.3f * w, 0.4f * w); lineTo(0.5f * w, 0.22f * w)
+                        lineTo(0.5f * w, 0.78f * w); lineTo(0.3f * w, 0.6f * w); lineTo(0.12f * w, 0.6f * w); close()
+                    },
+                    color, style = Stroke(w * 0.07f, join = StrokeJoin.Round),
+                )
+                if (glyph != Glyph.MUTE) {
+                    drawArc(color, -45f, 90f, false, p(0.42f, 0.36f), androidx.compose.ui.geometry.Size(w * 0.28f, w * 0.28f), style = Stroke(w * 0.07f, cap = StrokeCap.Round))
+                }
+                if (glyph == Glyph.VOL_UP) {
+                    drawArc(color, -45f, 90f, false, p(0.36f, 0.24f), androidx.compose.ui.geometry.Size(w * 0.52f, w * 0.52f), style = Stroke(w * 0.07f, cap = StrokeCap.Round))
+                }
+                if (glyph == Glyph.MUTE) {
+                    drawLine(color, p(0.62f, 0.38f), p(0.86f, 0.62f), w * 0.07f, StrokeCap.Round)
+                    drawLine(color, p(0.86f, 0.38f), p(0.62f, 0.62f), w * 0.07f, StrokeCap.Round)
+                }
+            }
+            Glyph.CHEVRON -> rotate(rotation, pivot = center) {
+                drawPath(Path().apply { moveTo(0.25f * w, 0.62f * w); lineTo(0.5f * w, 0.37f * w); lineTo(0.75f * w, 0.62f * w) }, color, style = st)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GKey(size: Dp, background: Color = G_KEY, onTap: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier.size(size).clip(CircleShape).background(background).clickable(onClick = onTap),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * The remote, laid out like Google's TV remote: touchpad (or D-pad) in the middle, Back / Home /
+ * play-pause under it, mute and volume at the bottom. The phone still works as an air mouse:
+ * point it at the TV to move the arrow.
+ */
+@Composable
+private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("couchbox", Context.MODE_PRIVATE) }
     val view = LocalView.current
     val buzz = { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
     var pointerOn by remember { mutableStateOf(pointer.enabled) }
     var speed by remember { mutableFloatStateOf(pointer.sensitivity) }
+    var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad", false)) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundKey("Back", 64.dp) { buzz(); hub.key(RemoteKey.BACK) }
-            RoundKey("Home", 64.dp) { buzz(); hub.key(RemoteKey.HOME) }
-            RoundKey("Mute", 64.dp) { buzz(); hub.key(RemoteKey.MUTE) }
-        }
-        Spacer(Modifier.height(12.dp))
+    val name = when (hub.mode) {
+        MagicHub.Mode.WIFI -> hub.wifi.tvName ?: "TV"
+        else -> hub.bluetooth.connectedName ?: "TV"
+    }
+    val via = when (hub.mode) {
+        MagicHub.Mode.WIFI -> "Wi-Fi" + if (hub.wifi.pingMs >= 0) " · ${hub.wifi.pingMs} ms" else ""
+        else -> "Bluetooth"
+    }
 
-        // Click and scroll pad.
-        var scrollAcc by remember { mutableFloatStateOf(0f) }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(PANEL)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragStart = { pointer.touching = true; scrollAcc = 0f },
-                        onDragEnd = { pointer.touching = false },
-                        onDragCancel = { pointer.touching = false },
-                    ) { change, dragAmount ->
-                        change.consume()
-                        scrollAcc += dragAmount
-                        val step = 36f
-                        while (scrollAcc >= step) {
-                            hub.wheel(1)
-                            scrollAcc -= step
-                        }
-                        while (scrollAcc <= -step) {
-                            hub.wheel(-1)
-                            scrollAcc += step
-                        }
-                    }
+    Column(modifier = Modifier.fillMaxSize().background(G_BG).padding(horizontal = 20.dp, vertical = 12.dp)) {
+        // Top bar: X, TV name, keyboard, menu.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                GlyphIcon(Glyph.CLOSE, G_LIGHT, 22.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name.uppercase(), color = G_LIGHT, fontSize = 20.sp, maxLines = 1)
+                Text(via, color = G_DIM, fontSize = 12.sp)
+            }
+            if (hub.mode == MagicHub.Mode.WIFI) {
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { typing = !typing }, contentAlignment = Alignment.Center) {
+                    GlyphIcon(Glyph.KEYBOARD, if (typing) ACCENT else G_LIGHT, 28.dp)
                 }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            pointer.touching = true
-                            tryAwaitRelease()
-                            pointer.touching = false
-                        },
-                        onTap = {
-                            buzz()
-                            hub.click()
+            }
+            Box {
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
+                    GlyphIcon(Glyph.MORE, G_LIGHT, 24.dp)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (dpad) "Use touchpad" else "Use D-pad") },
+                        onClick = {
+                            dpad = !dpad
+                            prefs.edit().putBoolean("remote_dpad", dpad).apply()
+                            menuOpen = false
                         },
                     )
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (pointerOn) "Point the phone's top at the TV and move it\n\nTap here to click\nSwipe up or down to scroll" else "Pointer is off\n\nTap here to click\nSwipe up or down to scroll",
-                color = QUIET,
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // D-pad.
-        Box(modifier = Modifier.size(196.dp).align(Alignment.CenterHorizontally)) {
-            RoundKey("▲", 58.dp, Modifier.align(Alignment.TopCenter)) { buzz(); hub.key(RemoteKey.UP) }
-            RoundKey("▼", 58.dp, Modifier.align(Alignment.BottomCenter)) { buzz(); hub.key(RemoteKey.DOWN) }
-            RoundKey("◀", 58.dp, Modifier.align(Alignment.CenterStart)) { buzz(); hub.key(RemoteKey.LEFT) }
-            RoundKey("▶", 58.dp, Modifier.align(Alignment.CenterEnd)) { buzz(); hub.key(RemoteKey.RIGHT) }
-            RoundKey("OK", 72.dp, Modifier.align(Alignment.Center), ACCENT, Color(0xFF14161C)) { buzz(); hub.key(RemoteKey.OK) }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundKey("Vol −", 64.dp) { buzz(); hub.key(RemoteKey.VOL_DOWN) }
-            RoundKey("⏯", 64.dp) { buzz(); hub.key(RemoteKey.PLAY_PAUSE) }
-            RoundKey("Vol +", 64.dp) { buzz(); hub.key(RemoteKey.VOL_UP) }
-        }
-        Spacer(Modifier.height(10.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Speed", color = QUIET, fontSize = 14.sp)
-            Spacer(Modifier.width(8.dp))
-            for ((label, value) in listOf("Slow" to 0.6f, "Normal" to 1f, "Fast" to 1.5f)) {
-                val selected = speed == value
-                Text(
-                    text = label,
-                    color = if (selected) Color(0xFF14161C) else INK,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .padding(end = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) ACCENT else KEY)
-                        .clickable {
-                            speed = value
-                            pointer.sensitivity = value
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
+                    DropdownMenuItem(
+                        text = { Text(if (pointerOn) "Turn pointer off" else "Turn pointer on") },
+                        onClick = {
+                            pointerOn = !pointerOn
+                            pointer.enabled = pointerOn
+                            menuOpen = false
+                        },
+                    )
+                    for ((label, value) in listOf("Pointer speed: slow" to 0.6f, "Pointer speed: normal" to 1f, "Pointer speed: fast" to 1.5f)) {
+                        DropdownMenuItem(
+                            text = { Text(if (speed == value) "✓ $label" else label) },
+                            onClick = {
+                                speed = value
+                                pointer.sensitivity = value
+                                menuOpen = false
+                            },
+                        )
+                    }
+                    if (hub.mode == MagicHub.Mode.BLUETOOTH) {
+                        DropdownMenuItem(text = { Text("Disconnect Bluetooth") }, onClick = { hub.bluetooth.disconnect(); menuOpen = false })
+                    }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Text("Pointer", color = QUIET, fontSize = 14.sp)
-            Spacer(Modifier.width(6.dp))
-            Switch(checked = pointerOn, onCheckedChange = {
-                pointerOn = it
-                pointer.enabled = it
-            })
         }
+        Spacer(Modifier.height(16.dp))
 
-        // Typing into the TV's text boxes (search etc.) needs CouchBox keyboard on the TV.
-        if (hub.mode == MagicHub.Mode.WIFI) {
+        if (typing && hub.mode == MagicHub.Mode.WIFI) {
             var typed by remember { mutableStateOf("") }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -391,7 +452,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer) {
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(6.dp))
-                RoundKey("⌫", 48.dp) { buzz(); hub.key(RemoteKey.BACKSPACE) }
+                RoundKey("⌫", 48.dp, background = G_KEY) { buzz(); hub.key(RemoteKey.BACKSPACE) }
                 Spacer(Modifier.width(6.dp))
                 RoundKey("Send", 52.dp, background = ACCENT, textColor = Color(0xFF14161C)) {
                     buzz()
@@ -403,6 +464,153 @@ private fun Controls(hub: MagicHub, pointer: AirPointer) {
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (dpad) DPad(hub, buzz) else TouchPad(hub, pointer, pointerOn, buzz)
+        }
+        Spacer(Modifier.height(20.dp))
+
+        // Back, Home, play/pause.
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            GKey(68.dp, onTap = { buzz(); hub.key(RemoteKey.BACK) }) { GlyphIcon(Glyph.BACK, G_LIGHT, 28.dp) }
+            GKey(86.dp, onTap = { buzz(); hub.key(RemoteKey.HOME) }) { GlyphIcon(Glyph.HOME, G_LIGHT, 30.dp) }
+            GKey(68.dp, background = G_LIGHT, onTap = { buzz(); hub.key(RemoteKey.PLAY_PAUSE) }) { GlyphIcon(Glyph.PLAY_PAUSE, G_BG, 28.dp) }
+        }
+        Spacer(Modifier.height(18.dp))
+
+        // Mute, and the volume pill.
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            GKey(64.dp, onTap = { buzz(); hub.key(RemoteKey.MUTE) }) { GlyphIcon(Glyph.MUTE, G_LIGHT, 28.dp) }
+            Spacer(Modifier.width(14.dp))
+            Row(Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(32.dp)).background(G_KEY)) {
+                Box(Modifier.weight(1f).fillMaxSize().clickable { buzz(); hub.key(RemoteKey.VOL_DOWN) }, contentAlignment = Alignment.Center) {
+                    GlyphIcon(Glyph.VOL_DOWN, G_LIGHT, 28.dp)
+                }
+                Box(Modifier.width(2.dp).fillMaxSize().background(G_BG))
+                Box(Modifier.weight(1f).fillMaxSize().clickable { buzz(); hub.key(RemoteKey.VOL_UP) }, contentAlignment = Alignment.Center) {
+                    GlyphIcon(Glyph.VOL_UP, G_LIGHT, 28.dp)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * Touchpad: swipe for the arrow keys (one key per finger-length step, so long swipes repeat),
+ * tap to click where the arrow points (or OK when the pointer is off). The dot follows the finger.
+ */
+@Composable
+private fun TouchPad(hub: MagicHub, pointer: AirPointer, pointerOn: Boolean, buzz: () -> Unit) {
+    var dot by remember { mutableStateOf<Offset?>(null) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(36.dp))
+            .background(G_PAD)
+            .pointerInput(pointerOn) {
+                detectTapGestures(
+                    onPress = {
+                        pointer.touching = true
+                        tryAwaitRelease()
+                        pointer.touching = false
+                    },
+                    onTap = {
+                        buzz()
+                        if (pointerOn) hub.click() else hub.key(RemoteKey.OK)
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                var accX = 0f
+                var accY = 0f
+                val step = 70.dp.toPx()
+                detectDragGestures(
+                    onDragStart = { start ->
+                        pointer.touching = true
+                        accX = 0f
+                        accY = 0f
+                        dot = start
+                    },
+                    onDragEnd = { pointer.touching = false; dot = null },
+                    onDragCancel = { pointer.touching = false; dot = null },
+                ) { change, drag ->
+                    change.consume()
+                    dot = change.position
+                    accX += drag.x
+                    accY += drag.y
+                    // Whichever direction is clearly bigger wins; the other is forgotten.
+                    if (kotlin.math.abs(accX) > kotlin.math.abs(accY)) {
+                        accY = 0f
+                        while (accX >= step) { hub.key(RemoteKey.RIGHT); buzz(); accX -= step }
+                        while (accX <= -step) { hub.key(RemoteKey.LEFT); buzz(); accX += step }
+                    } else {
+                        accX = 0f
+                        while (accY >= step) { hub.key(RemoteKey.DOWN); buzz(); accY -= step }
+                        while (accY <= -step) { hub.key(RemoteKey.UP); buzz(); accY += step }
+                    }
+                }
+            },
+    ) {
+        val d = dot
+        val density = LocalDensity.current
+        if (d != null) {
+            with(density) {
+                Box(
+                    Modifier
+                        .offset((d.x).toDp() - 28.dp, (d.y).toDp() - 28.dp)
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(G_LIGHT),
+                )
+            }
+        } else {
+            Box(Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(G_LIGHT))
+        }
+        Text(
+            if (pointerOn) "Swipe for arrows · tap to click\nPoint the phone at the TV to move the arrow" else "Swipe for arrows · tap for OK",
+            color = G_DIM,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+        )
+    }
+}
+
+/** D-pad: a big ring with four arrow zones and OK in the middle. */
+@Composable
+private fun DPad(hub: MagicHub, buzz: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val ring = minOf(maxWidth, maxHeight)
+        Box(
+            modifier = Modifier
+                .size(ring)
+                .clip(CircleShape)
+                .background(G_PAD)
+                .pointerInput(Unit) {
+                    detectTapGestures { pos ->
+                        val c = size.width / 2f
+                        val dx = pos.x - c
+                        val dy = pos.y - c
+                        val r = kotlin.math.sqrt(dx * dx + dy * dy)
+                        buzz()
+                        when {
+                            r < c * 0.42f -> hub.key(RemoteKey.OK)
+                            kotlin.math.abs(dx) > kotlin.math.abs(dy) -> hub.key(if (dx > 0) RemoteKey.RIGHT else RemoteKey.LEFT)
+                            else -> hub.key(if (dy > 0) RemoteKey.DOWN else RemoteKey.UP)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(ring * 0.44f).clip(CircleShape).background(G_OK))
+            val arrow = ring * 0.11f
+            Box(Modifier.align(Alignment.TopCenter).padding(top = ring * 0.12f)) { GlyphIcon(Glyph.CHEVRON, G_DIM, arrow, 0f) }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = ring * 0.12f)) { GlyphIcon(Glyph.CHEVRON, G_DIM, arrow, 180f) }
+            Box(Modifier.align(Alignment.CenterStart).padding(start = ring * 0.12f)) { GlyphIcon(Glyph.CHEVRON, G_DIM, arrow, -90f) }
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = ring * 0.12f)) { GlyphIcon(Glyph.CHEVRON, G_DIM, arrow, 90f) }
         }
     }
 }
