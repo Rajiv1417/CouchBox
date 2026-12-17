@@ -242,6 +242,7 @@ class CursorService : AccessibilityService(), AirSink {
     }
 
     private fun placeCursor() {
+        hoverSoon()
         val c = cursor ?: return
         val p = params ?: return
         p.x = x.toInt()
@@ -267,7 +268,7 @@ class CursorService : AccessibilityService(), AirSink {
                     c?.pulse()
                     // Press whatever is under the arrow the way OK does; a touch tap only as a
                     // fallback, because TV home screens treat a touch as "highlight" first.
-                    if (!clickNodeAt(x.toInt(), y.toInt())) tap(x, y)
+                    clickAtArrow()
                 }
             }
             Air.KEY_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -370,6 +371,75 @@ class CursorService : AccessibilityService(), AirSink {
             }
         }
         tap(x, y)
+    }
+
+    // ------------------------------------------------------------ LG-style hover and click
+
+    private var lastHoverMs = 0L
+    private var hoverQueued = false
+    private val hoverRun = Runnable {
+        hoverQueued = false
+        lastHoverMs = SystemClock.uptimeMillis()
+        hover()
+    }
+
+    /** Hover at most ~8 times a second, plus once when the arrow stops. */
+    private fun hoverSoon() {
+        if (hoverQueued) return
+        hoverQueued = true
+        val wait = (120 - (SystemClock.uptimeMillis() - lastHoverMs)).coerceIn(0, 120)
+        main.postDelayed(hoverRun, wait)
+    }
+
+    /** Highlights (focuses) the item under the arrow, like an LG pointer does on the home screen. */
+    private fun hover() {
+        val node = focusableAt(x.toInt(), y.toInt()) ?: return
+        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+    }
+
+    /**
+     * Click = what OK on the normal remote does to the item under the arrow: highlight it, then
+     * press OK (a real key through CouchBox keyboard when it's on). Touch taps only where there
+     * is nothing to highlight (games, YouTube's own screens).
+     */
+    private fun clickAtArrow() {
+        val node = focusableAt(x.toInt(), y.toInt())
+        if (node == null) {
+            if (!clickNodeAt(x.toInt(), y.toInt())) tap(x, y)
+            return
+        }
+        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        main.postDelayed({
+            if (!press(KeyEvent.KEYCODE_DPAD_CENTER)) {
+                if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !clickNodeAt(x.toInt(), y.toInt())) tap(x, y)
+            }
+        }, 40)
+    }
+
+    /** The smallest visible focusable item containing (px, py), not counting full-screen surfaces. */
+    private fun focusableAt(px: Int, py: Int): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = screenW.toLong() * screenH.toLong() * 8 / 10
+        val r = Rect()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 500) {
+            val n = queue.removeFirst()
+            seen++
+            n.getBoundsInScreen(r)
+            if (!r.contains(px, py) || !n.isVisibleToUser) continue
+            if (n.isFocusable && n.isEnabled) {
+                val area = r.width().toLong() * r.height().toLong()
+                if (area in 1 until bestArea) {
+                    best = n
+                    bestArea = area
+                }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return best
     }
 
     /** Clicks the smallest clickable item on screen that contains (px, py). False if none took it. */
