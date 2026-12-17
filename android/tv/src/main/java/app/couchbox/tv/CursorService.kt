@@ -385,17 +385,6 @@ class CursorService : AccessibilityService(), AirSink {
         hover()
     }
 
-    private var restX = -1000f
-    private var restY = -1000f
-    private val restTap = Runnable {
-        // Only after the arrow really moved to a new spot, so a resting arrow doesn't keep tapping.
-        if (kotlin.math.abs(x - restX) > 24f || kotlin.math.abs(y - restY) > 24f) {
-            restX = x
-            restY = y
-            tap(x, y)
-        }
-    }
-
     /** Hover at most ~8 times a second, plus once when the arrow stops. */
     private fun hoverSoon() {
         if (hoverQueued) return
@@ -406,13 +395,9 @@ class CursorService : AccessibilityService(), AirSink {
 
     /** Highlights (focuses) the item under the arrow, like an LG pointer does on the home screen. */
     private fun hover() {
-        // YouTube tells Android nothing about its tiles, so nothing can be highlighted from
-        // outside. A touch there only selects a tile, so touch it once the arrow comes to rest.
-        if (rootInActiveWindow?.packageName?.toString() == YOUTUBE_TV) {
-            main.removeCallbacks(restTap)
-            main.postDelayed(restTap, 350)
-            return
-        }
+        // YouTube tells Android nothing about its tiles, and a touch there opens the video, so
+        // there is no safe way to highlight from outside: no hover in YouTube.
+        if (rootInActiveWindow?.packageName?.toString() == YOUTUBE_TV) return
         val node = focusableAt(x.toInt(), y.toInt()) ?: return
         if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
     }
@@ -426,17 +411,9 @@ class CursorService : AccessibilityService(), AirSink {
         val pkg = rootInActiveWindow?.packageName?.toString()
         // YouTube draws its own screen with nothing to highlight: there a touch only selects a
         // tile, so touch it and then press OK, which is what opens it.
-        if (pkg == YOUTUBE_TV && KeyService.instance != null) {
-            main.removeCallbacks(restTap)
-            val selected = kotlin.math.abs(x - restX) <= 24f && kotlin.math.abs(y - restY) <= 24f
-            if (selected) {
-                press(KeyEvent.KEYCODE_DPAD_CENTER)
-            } else {
-                restX = x
-                restY = y
-                tap(x, y)
-                main.postDelayed({ press(KeyEvent.KEYCODE_DPAD_CENTER) }, 180)
-            }
+        // YouTube: a touch opens the tile under it, which is exactly a click.
+        if (pkg == YOUTUBE_TV) {
+            tap(x, y)
             return
         }
         val node = focusableAt(x.toInt(), y.toInt())
