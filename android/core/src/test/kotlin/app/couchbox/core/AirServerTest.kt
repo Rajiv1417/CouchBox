@@ -17,6 +17,7 @@ class AirServerTest {
         override fun scroll(steps: Int) { log.add("scroll $steps") }
         override fun key(key: Int) { log.add("key $key") }
         override fun text(text: String) { log.add("text $text") }
+        override fun voice(text: String) { log.add("voice $text") }
     }
 
     private var now = 1_000L
@@ -80,6 +81,13 @@ class AirServerTest {
         send(Air.hello(1, 4321, 0))
         repeat(3) { send(Air.text(2 + it, 500, "namaste नमस्ते")) }
         assertEquals(listOf("text namaste नमस्ते"), sink.log)
+    }
+
+    @Test
+    fun voiceIsKeptApartFromTyping() {
+        send(Air.hello(1, 4321, 0))
+        repeat(3) { send(Air.voice(2 + it, 600, "kids songs")) }
+        assertEquals(listOf("voice kids songs"), sink.log)
     }
 
     @Test

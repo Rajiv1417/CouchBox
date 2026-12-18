@@ -11,6 +11,7 @@ interface AirSink {
     fun scroll(steps: Int)
     fun key(key: Int)
     fun text(text: String) {}
+    fun voice(text: String) = text(text)
 }
 
 /**
@@ -126,7 +127,7 @@ class AirServer(
                 lastInputMs = now
                 sink.key(b.get(8).toInt() and 0xFF)
             }
-            Air.TEXT -> {
+            Air.TEXT, Air.VOICE -> {
                 if (len < Air.TEXT_HEAD) return null
                 val event = b.getShort(8).toInt() and 0xFFFF
                 val n = b.get(10).toInt() and 0xFF
@@ -134,7 +135,8 @@ class AirServer(
                 if (event == phone.lastEvent) return null
                 phone.lastEvent = event
                 lastInputMs = now
-                sink.text(String(data, Air.TEXT_HEAD, n, Charsets.UTF_8))
+                val str = String(data, Air.TEXT_HEAD, n, Charsets.UTF_8)
+                if (type == Air.VOICE) sink.voice(str) else sink.text(str)
             }
         }
         return null

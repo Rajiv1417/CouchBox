@@ -1,5 +1,19 @@
 package app.couchbox.phone.magic
 
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -276,15 +290,15 @@ private fun Pairing(remote: BluetoothRemote, onMakeVisible: () -> Unit) {
 }
 
 // Google TV remote look.
-private val G_BG = Color(0xFFFFFFFF)
-private val G_PAD = Color(0xFFEFEFEF)
-private val G_KEY = Color(0xFFEFEFEF)
-private val G_LIGHT = Color(0xFF202124)     // icons and text
-private val G_DIM = Color(0xFF5F6368)
-private val G_OK = Color(0xFF757575)
-private val G_DARK = Color(0xFF202124)      // the round play/pause key
+private val G_BG = Color(0xFFF8F7FD)
+private val G_PAD = Color(0xFFE8E7F3)
+private val G_KEY = Color(0xFFE8E7F3)
+private val G_LIGHT = Color(0xFF1B1C24)     // icons and text
+private val G_DIM = Color(0xFF5F6170)
+private val G_OK = Color(0xFF1B1C24)
+private val G_DARK = Color(0xFF14151C)      // the round mic key
 
-private enum class Glyph { CLOSE, MORE, POWER, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
+private enum class Glyph { MIC, CLOSE, MORE, POWER, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
 
 /** Simple line icons, drawn so the app needs no icon library. */
 @Composable
@@ -297,6 +311,11 @@ private fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, rotation: Float = 0f
             Glyph.CLOSE -> {
                 drawLine(color, p(0.2f, 0.2f), p(0.8f, 0.8f), st.width, StrokeCap.Round)
                 drawLine(color, p(0.8f, 0.2f), p(0.2f, 0.8f), st.width, StrokeCap.Round)
+            }
+            Glyph.MIC -> {
+                drawRoundRect(color, p(0.36f, 0.1f), androidx.compose.ui.geometry.Size(w * 0.28f, w * 0.48f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f))
+                drawArc(color, 0f, 180f, false, p(0.24f, 0.3f), androidx.compose.ui.geometry.Size(w * 0.52f, w * 0.42f), style = Stroke(w * 0.07f, cap = StrokeCap.Round))
+                drawLine(color, p(0.5f, 0.72f), p(0.5f, 0.88f), w * 0.07f, StrokeCap.Round)
             }
             Glyph.POWER -> {
                 drawArc(color, -60f, 300f, false, p(0.2f, 0.22f), androidx.compose.ui.geometry.Size(w * 0.6f, w * 0.6f), style = Stroke(w * 0.08f, cap = StrokeCap.Round))
@@ -375,6 +394,27 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad2", true)) }
     var menuOpen by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
+    // Voice: the phone's own speech recogniser (Google), then the words go to the TV.
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) hub.voice(said)
+    }
+    val startVoice = {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, TV pe search hoga")
+        try {
+            listen.launch(i)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Voice typing is not available on this phone", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (typing) {
+        LiveTyping(hub, name = if (hub.mode == MagicHub.Mode.WIFI) hub.wifi.tvName ?: "TV" else hub.bluetooth.connectedName ?: "TV") { typing = false }
+        return
+    }
 
     val name = when (hub.mode) {
         MagicHub.Mode.WIFI -> hub.wifi.tvName ?: "TV"
@@ -398,7 +438,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
             }
             if (hub.mode == MagicHub.Mode.WIFI) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable { typing = !typing }, contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.KEYBOARD, if (typing) Color(0xFF1A73E8) else G_LIGHT, 28.dp)
+                    GlyphIcon(Glyph.KEYBOARD, G_LIGHT, 28.dp)
                 }
             }
             Box(Modifier.size(44.dp).clip(CircleShape).clickable { buzz(); hub.key(RemoteKey.POWER) }, contentAlignment = Alignment.Center) {
@@ -409,6 +449,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
                     GlyphIcon(Glyph.MORE, G_LIGHT, 24.dp)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Play / pause") }, onClick = { hub.key(RemoteKey.PLAY_PAUSE); menuOpen = false })
                     DropdownMenuItem(
                         text = { Text(if (dpad) "Use touchpad" else "Use D-pad") },
                         onClick = {
@@ -443,32 +484,6 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
 
-        if (typing && hub.mode == MagicHub.Mode.WIFI) {
-            var typed by remember { mutableStateOf("") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { typed = it.take(100) },
-                    placeholder = { Text("Type on TV") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(6.dp))
-                RoundKey("⌫", 48.dp, background = G_KEY) { buzz(); hub.key(RemoteKey.BACKSPACE) }
-                Spacer(Modifier.width(6.dp))
-                RoundKey("Send", 52.dp, background = ACCENT, textColor = Color(0xFF14161C)) {
-                    buzz()
-                    if (typed.isNotEmpty()) {
-                        hub.text(typed)
-                        typed = ""
-                    } else {
-                        hub.key(RemoteKey.ENTER)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (dpad) DPad(hub, buzz) else TouchPad(hub, pointer, pointerOn, buzz)
         }
@@ -478,7 +493,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             GKey(68.dp, onTap = { buzz(); hub.key(RemoteKey.BACK) }) { GlyphIcon(Glyph.BACK, G_LIGHT, 28.dp) }
             GKey(86.dp, onTap = { buzz(); hub.key(RemoteKey.HOME) }) { GlyphIcon(Glyph.HOME, G_LIGHT, 30.dp) }
-            GKey(68.dp, background = G_DARK, onTap = { buzz(); hub.key(RemoteKey.PLAY_PAUSE) }) { GlyphIcon(Glyph.PLAY_PAUSE, Color.White, 28.dp) }
+            GKey(68.dp, background = G_DARK, onTap = { buzz(); startVoice() }) { GlyphIcon(Glyph.MIC, Color.White, 30.dp) }
         }
         Spacer(Modifier.height(18.dp))
 
@@ -497,6 +512,62 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * "Start typing": the phone keyboard opens by itself and every letter goes to the TV as it is
+ * typed; deleting here deletes on the TV, and the keyboard's ✓ presses Enter.
+ */
+@Composable
+private fun LiveTyping(hub: MagicHub, name: String, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val focus = remember { FocusRequester() }
+    var value by remember { mutableStateOf(TextFieldValue("")) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.fillMaxSize().background(G_BG).padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                GlyphIcon(Glyph.CLOSE, G_LIGHT, 22.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(name, color = G_LIGHT, fontSize = 20.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                GlyphIcon(Glyph.KEYBOARD, Color(0xFF1A73E8), 28.dp)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            BasicTextField(
+                value = value,
+                onValueChange = { next ->
+                    val old = value.text
+                    val new = next.text
+                    var same = 0
+                    while (same < old.length && same < new.length && old[same] == new[same]) same++
+                    repeat(old.length - same) { hub.key(RemoteKey.BACKSPACE) }
+                    if (new.length > same) hub.text(new.substring(same))
+                    value = next
+                },
+                singleLine = true,
+                textStyle = TextStyle(color = G_LIGHT, fontSize = 26.sp, textAlign = TextAlign.Center),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { hub.key(RemoteKey.ENTER) }),
+                cursorBrush = SolidColor(G_LIGHT),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.Center) {
+                        if (value.text.isEmpty()) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Start typing", color = G_LIGHT, fontSize = 30.sp)
+                                Spacer(Modifier.height(10.dp))
+                                Text("What you type will display\non your TV", color = G_LIGHT, fontSize = 18.sp, textAlign = TextAlign.Center)
+                            }
+                        }
+                        inner()
+                    }
+                },
+            )
+        }
     }
 }
 

@@ -64,6 +64,20 @@ class KeyService : InputMethodService() {
         super.onDestroy()
     }
 
+    /** True while a real text box (search etc.) on the TV has the keyboard. */
+    @Volatile var editing = false
+        private set
+
+    override fun onStartInput(attribute: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        editing = attribute != null && attribute.inputType != android.text.InputType.TYPE_NULL
+    }
+
+    override fun onFinishInput() {
+        editing = false
+        super.onFinishInput()
+    }
+
     /** No keys on screen, ever: the phone is the keyboard. */
     override fun onEvaluateInputViewShown(): Boolean = false
 

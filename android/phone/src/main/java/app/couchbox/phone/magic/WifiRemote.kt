@@ -131,13 +131,17 @@ class WifiRemote(context: Context) : RemoteLink {
 
     override fun key(k: RemoteKey) = sendKey(k.air)
 
-    override fun text(s: String) {
+    override fun text(s: String) = sendText(s, voice = false)
+
+    override fun voice(s: String) = sendText(s, voice = true)
+
+    private fun sendText(s: String, voice: Boolean) {
         if (!connected || s.isEmpty()) return
         val id = event.incrementAndGet() and 0xFFFF
         val w = worker ?: return
         for (delay in longArrayOf(0, 20, 60)) {
             try {
-                w.schedule({ send(Air.text(seq.incrementAndGet(), id, s)) }, delay, TimeUnit.MILLISECONDS)
+                w.schedule({ send(if (voice) Air.voice(seq.incrementAndGet(), id, s) else Air.text(seq.incrementAndGet(), id, s)) }, delay, TimeUnit.MILLISECONDS)
             } catch (e: Exception) {
                 // stopping
             }

@@ -34,4 +34,7 @@ interface RemoteLink {
 
     /** Types into the TV's focused text box (Wi-Fi only; Bluetooth ignores it). */
     fun text(s: String) {}
+
+    /** Spoken words: typed into the TV's text box, or used to search there (Wi-Fi only). */
+    fun voice(s: String) {}
 }

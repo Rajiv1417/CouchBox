@@ -298,6 +298,31 @@ class CursorService : AccessibilityService(), AirSink {
         main.post { KeyService.instance?.text(text) }
     }
 
+    /** Spoken words from the phone: into the open text box if there is one, otherwise a search. */
+    override fun voice(text: String) {
+        main.post {
+            val keys = KeyService.instance
+            if (keys != null && keys.editing) {
+                keys.text(text)
+                return@post
+            }
+            val inYouTube = rootInActiveWindow?.packageName?.toString() == YOUTUBE_TV
+            val tries = buildList {
+                if (inYouTube) add(Intent(Intent.ACTION_SEARCH).setPackage(YOUTUBE_TV).putExtra(android.app.SearchManager.QUERY, text))
+                add(Intent("android.search.action.GLOBAL_SEARCH").putExtra(android.app.SearchManager.QUERY, text))
+                add(Intent(Intent.ACTION_SEARCH).setPackage(YOUTUBE_TV).putExtra(android.app.SearchManager.QUERY, text))
+            }
+            for (i in tries) {
+                try {
+                    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return@post
+                } catch (e: Exception) {
+                    // next
+                }
+            }
+        }
+    }
+
     private fun tap(px: Float, py: Float) {
         if (Build.VERSION.SDK_INT < 24) return
         gesture(px, py, px, py, 50)

@@ -18,6 +18,7 @@ object Air {
     const val SCROLL = 0x55
     const val KEY = 0x56
     const val TEXT = 0x57
+    const val VOICE = 0x58
 
     const val DISCOVER_SIZE = 8
     const val HERE_SIZE = 24
@@ -99,6 +100,9 @@ object Air {
     }
 
     /** Text to type into the TV's focused text box; sent 3 times with one [event], like KEY. */
+    /** Spoken words: typed into a focused text box, or else used to search on the TV. Same layout as TEXT. */
+    fun voice(seq: Int, event: Int, text: String): ByteArray = text(seq, event, text).also { it[1] = VOICE.toByte() }
+
     fun text(seq: Int, event: Int, text: String): ByteArray {
         var bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.size > TEXT_MAX) bytes = String(bytes, 0, TEXT_MAX, Charsets.UTF_8).toByteArray(Charsets.UTF_8).let { if (it.size > TEXT_MAX) it.copyOf(TEXT_MAX) else it }
