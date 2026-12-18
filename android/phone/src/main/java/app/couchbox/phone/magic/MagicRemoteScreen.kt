@@ -298,7 +298,7 @@ private val G_DIM = Color(0xFF5F6170)
 private val G_OK = Color(0xFF1B1C24)
 private val G_DARK = Color(0xFF14151C)      // the round mic key
 
-private enum class Glyph { MIC, CLOSE, MORE, POWER, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
+private enum class Glyph { POINTER, MIC, CLOSE, MORE, POWER, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
 
 /** Simple line icons, drawn so the app needs no icon library. */
 @Composable
@@ -312,6 +312,14 @@ private fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, rotation: Float = 0f
                 drawLine(color, p(0.2f, 0.2f), p(0.8f, 0.8f), st.width, StrokeCap.Round)
                 drawLine(color, p(0.8f, 0.2f), p(0.2f, 0.8f), st.width, StrokeCap.Round)
             }
+            Glyph.POINTER -> drawPath(
+                Path().apply {
+                    moveTo(0.28f * w, 0.12f * w); lineTo(0.28f * w, 0.78f * w); lineTo(0.44f * w, 0.62f * w)
+                    lineTo(0.56f * w, 0.88f * w); lineTo(0.66f * w, 0.83f * w); lineTo(0.54f * w, 0.58f * w)
+                    lineTo(0.76f * w, 0.58f * w); close()
+                },
+                color,
+            )
             Glyph.MIC -> {
                 drawRoundRect(color, p(0.36f, 0.1f), androidx.compose.ui.geometry.Size(w * 0.28f, w * 0.48f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f))
                 drawArc(color, 0f, 180f, false, p(0.24f, 0.3f), androidx.compose.ui.geometry.Size(w * 0.52f, w * 0.42f), style = Stroke(w * 0.07f, cap = StrokeCap.Round))
@@ -394,23 +402,6 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad2", true)) }
     var menuOpen by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
-    // Voice: the phone's own speech recogniser (Google), then the words go to the TV.
-    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!said.isNullOrBlank()) hub.voice(said)
-    }
-    val startVoice = {
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo, TV pe search hoga")
-        try {
-            listen.launch(i)
-        } catch (e: Exception) {
-            Toast.makeText(context, "Voice typing is not available on this phone", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     if (typing) {
         LiveTyping(hub, name = if (hub.mode == MagicHub.Mode.WIFI) hub.wifi.tvName ?: "TV" else hub.bluetooth.connectedName ?: "TV") { typing = false }
         return
@@ -458,14 +449,6 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
                             menuOpen = false
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(if (pointerOn) "Turn pointer off" else "Turn pointer on") },
-                        onClick = {
-                            pointerOn = !pointerOn
-                            pointer.enabled = pointerOn
-                            menuOpen = false
-                        },
-                    )
                     for ((label, value) in listOf("Pointer speed: slow" to 0.6f, "Pointer speed: normal" to 1f, "Pointer speed: fast" to 1.5f)) {
                         DropdownMenuItem(
                             text = { Text(if (speed == value) "✓ $label" else label) },
@@ -493,7 +476,21 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             GKey(68.dp, onTap = { buzz(); hub.key(RemoteKey.BACK) }) { GlyphIcon(Glyph.BACK, G_LIGHT, 28.dp) }
             GKey(86.dp, onTap = { buzz(); hub.key(RemoteKey.HOME) }) { GlyphIcon(Glyph.HOME, G_LIGHT, 30.dp) }
-            GKey(68.dp, background = G_DARK, onTap = { buzz(); startVoice() }) { GlyphIcon(Glyph.MIC, Color.White, 30.dp) }
+            // Pointer on/off: dark when the air-mouse arrow is on, light (crossed out) when off.
+            GKey(68.dp, background = if (pointerOn) G_DARK else G_KEY, onTap = {
+                buzz()
+                pointerOn = !pointerOn
+                pointer.enabled = pointerOn
+            }) {
+                Box(contentAlignment = Alignment.Center) {
+                    GlyphIcon(Glyph.POINTER, if (pointerOn) Color.White else G_LIGHT, 30.dp)
+                    if (!pointerOn) {
+                        Canvas(Modifier.size(34.dp)) {
+                            drawLine(G_LIGHT, Offset(size.width * 0.15f, size.height * 0.15f), Offset(size.width * 0.85f, size.height * 0.85f), size.width * 0.08f, StrokeCap.Round)
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(18.dp))
 
