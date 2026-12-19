@@ -115,6 +115,58 @@ class CursorService : AccessibilityService(), AirSink {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
+    // ------------------------------------------------------------ the TV's own remote on the home screen
+
+    // With any accessibility service on, this TV's home screen answers OK on an app with its
+    // options menu first (meant for screen-reader users). So on the home screen OK on an app
+    // tile opens the app straight away, and holding OK still brings up the options.
+    private var okNode: AccessibilityNodeInfo? = null
+    private var okLongDone = false
+    private var homePackage: String? = null
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return false
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount == 0) {
+                    okNode = null
+                    okLongDone = false
+                    val root = rootInActiveWindow ?: return false
+                    if (root.packageName?.toString() != home()) return false
+                    val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+                    if (appFor(focused) == null) return false
+                    okNode = focused
+                    return true
+                }
+                val node = okNode ?: return false
+                // Held down: the options menu, as before.
+                if (!okLongDone && event.eventTime - event.downTime > 500) {
+                    okLongDone = true
+                    node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+                }
+                return true
+            }
+            KeyEvent.ACTION_UP -> {
+                val node = okNode ?: return false
+                okNode = null
+                if (!okLongDone) main.post { if (!launchAppTile(node)) node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun home(): String? {
+        homePackage?.let { return it }
+        val ri = try {
+            packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+        } catch (e: Exception) {
+            null
+        }
+        return ri?.activityInfo?.packageName?.also { homePackage = it }
+    }
+
     override fun onInterrupt() {}
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -461,23 +513,8 @@ class CursorService : AccessibilityService(), AirSink {
 
     /** If [node] (or something inside it) is labelled with an installed app's name, opens that app. */
     private fun launchAppTile(node: AccessibilityNodeInfo): Boolean {
-        val labels = HashSet<String>()
-        collectLabels(node, labels, 0)
-        if (labels.isEmpty()) return false
+        val pkgName = appFor(node) ?: return false
         val pm = packageManager
-        val apps = try {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0) +
-                @Suppress("DEPRECATION")
-                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-        } catch (e: Exception) {
-            return false
-        }
-        val match = apps.firstOrNull { ri ->
-            val name = ri.loadLabel(pm)?.toString()?.trim()?.lowercase() ?: return@firstOrNull false
-            name.isNotEmpty() && name in labels
-        } ?: return false
-        val pkgName = match.activityInfo.packageName
         val launch = pm.getLeanbackLaunchIntentForPackage(pkgName) ?: pm.getLaunchIntentForPackage(pkgName) ?: return false
         return try {
             startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -485,6 +522,27 @@ class CursorService : AccessibilityService(), AirSink {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /** The installed app whose name labels [node] (or something inside it), if any. */
+    private fun appFor(node: AccessibilityNodeInfo): String? {
+        val labels = HashSet<String>()
+        collectLabels(node, labels, 0)
+        if (labels.isEmpty()) return null
+        val pm = packageManager
+        val apps = try {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0) +
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        } catch (e: Exception) {
+            return null
+        }
+        val match = apps.firstOrNull { ri ->
+            val name = ri.loadLabel(pm)?.toString()?.trim()?.lowercase() ?: return@firstOrNull false
+            name.isNotEmpty() && name in labels
+        } ?: return null
+        return match.activityInfo.packageName
     }
 
     private fun collectLabels(n: AccessibilityNodeInfo, out: MutableSet<String>, depth: Int) {
