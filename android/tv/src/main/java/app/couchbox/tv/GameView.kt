@@ -332,6 +332,7 @@ class GameView(
         if (r > 1f) {
             fill.color = Color.argb((70 * (1f - g.fallProgress)).toInt(), 0, 0, 0)
             canvas.drawCircle(g.x + 5f, g.y + 7f, r, fill)
+            fill.alpha = 255   // the shadow's faint colour would show through the ball
             fill.shader = RadialGradient(
                 g.x - r * 0.35f, g.y - r * 0.35f, r * 1.3f,
                 intArrayOf(Color.WHITE, Color.parseColor("#B8BEC8"), Color.parseColor("#4A505C")),

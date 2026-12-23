@@ -20,8 +20,8 @@ native Kotlin. The Godot version is in the git history.
 1. **Pipe works** (done): the phone sends its tilt 60 times a second and the TV moves a dot; ping 13-14 ms at home.
 2. **Marble Maze** (current): tilt the phone to roll a marble from Start to the green goal on a wooden board.
    Five levels (`android/core/.../maze/Levels.kt`), holes send you back to Start, best time per level is saved on the TV.
-   Walls thud on the TV and buzz the phone. Press **A** in the lobby to start, **A** after a level for the next one,
-   **Back** on the TV remote for the lobby. **Pause** and **Recenter** work mid-level.
+   Walls thud on the TV and buzz the phone. **A** after a level for the next one,
+   **Back** on the TV remote for the home screen. **Pause** and **Recenter** work mid-level.
 
 3. **Gubbare** (for little ones): balloons float up a sunny sky; each phone flies a bird, touching a balloon pops it,
    and any tap on the phone pops the nearest one. No timer, no way to lose, "Shabash!" every 10 balloons.
@@ -37,12 +37,15 @@ native Kotlin. The Godot version is in the git history.
      Add accessory list, so pair from the phone's Bluetooth settings while the TV is on Settings > Remotes &
      Accessories > Add accessory, then tap the TV in Magic Remote. Some TVs (and some phones) block this.
 
-5. **Party Games**: opens [Neon Arcade](https://github.com/Rajiv1417/Neon-Arcade)'s TV mode full screen (`PartyActivity.kt`, a WebView
-   on `https://rajiv1417.github.io/Neon-Arcade/?tv=1`). The TV shows a room code and QR; up to 8 phones scan it and join from the
-   browser or the Neon Arcade app. The board is on the TV, each player's cards stay on their phone. The first phone, or the TV
-   remote, picks the game. Needs internet; new games arrive with the website, without a CouchBox update.
+5. **The other games** (Ludo, Carrom, Nagar Seth, Teen Patti, Chess...) come from [Neon Arcade](https://github.com/Rajiv1417/Neon-Arcade)'s
+   pages in CouchBox mode (`PartyActivity.kt` on the TV, `PartyPad.kt` on the phone, both WebViews on
+   `https://rajiv1417.github.io/Neon-Arcade/?cb=1`). The TV makes a room and sends its code to connected phones in STATE, so
+   they join by themselves; guests without the app scan the QR. Both devices need internet.
 
-In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare, Party Games and the update button; OK or A starts.
+Both apps show the same games in the same order (`core/.../Games.kt`). Open one with the TV remote's arrows and OK, or by tapping
+it on a connected phone (LAUNCH packet). **Back** or **Home** returns to the home screen.
+Pictures, logo and heading font are shared from `android/art`. `Screenshots of the home screens` in Actions draws the screens
+without a device (runs on `design/**` branches or by hand).
 
 **Milestone 2 passes when** two family members finish level 1 without help, Recenter works mid-level,
 and the TV holds a steady 60 fps (shown in the debug line, toggled with **B**).
