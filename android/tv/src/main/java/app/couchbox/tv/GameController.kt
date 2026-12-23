@@ -1,6 +1,7 @@
 package app.couchbox.tv
 
 import android.content.SharedPreferences
+import app.couchbox.core.Game
 import app.couchbox.core.PlayerView
 import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
@@ -24,8 +25,13 @@ class GameController(
 ) {
     enum class Screen { LOBBY, MAZE, BALLOONS }
 
-    /** Which lobby item the TV remote's OK acts on; the arrow keys move between them. */
-    enum class Focus { MAZE, BALLOONS, PARTY, UPDATE, WIFI, KEYS, PAIR }
+    /** The row of buttons under the games. */
+    enum class Setting { UPDATE, WIFI, KEYS, PAIR }
+
+    companion object {
+        /** The games as the home screen lays them out: two rows that scroll sideways together. */
+        val ROWS: List<List<Game>> = Game.values().toList().let { it.chunked((it.size + 1) / 2) }
+    }
 
     data class LevelResult(val seconds: Float, val best: Float, val newBest: Boolean)
 
@@ -38,20 +44,31 @@ class GameController(
     var screen = Screen.LOBBY
         private set
 
-    var lobbyFocus = Focus.MAZE
-        set(value) {
-            field = value
-            if (value == Focus.MAZE || value == Focus.BALLOONS) lastGameFocus = value
-        }
-    private var lastGameFocus = Focus.MAZE
+    // What the TV remote's OK acts on: a game, or one of the settings below them.
+    private var row = 0
+    private var gameCol = 0
+    private var settingCol = 0
+    val focusGame: Game? get() = ROWS.getOrNull(row)?.let { it[gameCol.coerceAtMost(it.size - 1)] }
+    val focusSetting: Setting? get() = if (row >= ROWS.size) Setting.values()[settingCol] else null
 
-    fun moveFocus(step: Int) {
-        val all = Focus.values()
-        lobbyFocus = all[(lobbyFocus.ordinal + step + all.size) % all.size]
+    fun focusUpdate() {
+        row = ROWS.size
+        settingCol = Setting.UPDATE.ordinal
     }
 
-    /** Opens Party Games (Neon Arcade's TV mode); set by the activity. */
-    var onParty: () -> Unit = {}
+    /** Arrow keys on the home screen. */
+    fun moveFocus(dx: Int, dy: Int) {
+        row = (row + dy).coerceIn(0, ROWS.size)
+        if (dx == 0) return
+        if (row < ROWS.size) {
+            gameCol = (gameCol.coerceAtMost(ROWS[row].size - 1) + dx).coerceIn(0, ROWS[row].size - 1)
+        } else {
+            settingCol = (settingCol + dx).coerceIn(0, Setting.values().size - 1)
+        }
+    }
+
+    /** Opens a game that runs from Neon Arcade's pages; set by the activity. */
+    var onWebGame: (Game) -> Unit = {}
 
     /** Line under the "Make TV visible" button; set by the activity. */
     @Volatile var pairStatus: String? = null
@@ -97,10 +114,14 @@ class GameController(
 
     fun update(dt: Float, players: List<PlayerView>) {
         val presses = server.drainPresses()
+        for (r in server.drainLaunches()) {
+            if (screen != Screen.LOBBY) onBack()
+            Game.byId(r.gameId)?.let { open(it, r.slot) }
+        }
         shake = max(0f, shake - dt * 3f)
         when (screen) {
             Screen.LOBBY -> presses.firstOrNull { it.bit == Proto.BTN_A }?.let {
-                if (lobbyFocus == Focus.PARTY) onParty() else startGame(lastGameFocus, it.slot)
+                focusGame?.let { g -> open(g, it.slot) }
             }
             Screen.MAZE -> updateMaze(dt, players, presses.filter { it.bit == Proto.BTN_A }.map { it.slot })
             Screen.BALLOONS -> updateBalloons(dt, players, presses.filter { it.bit == Proto.BTN_A }.map { it.slot })
@@ -111,9 +132,8 @@ class GameController(
     fun onOk(players: List<PlayerView>): Boolean {
         return when (screen) {
             Screen.LOBBY -> {
-                val game = if (lobbyFocus == Focus.MAZE || lobbyFocus == Focus.BALLOONS) lobbyFocus else lastGameFocus
-                if (game == Focus.MAZE && players.isEmpty()) return false
-                startGame(game, players.firstOrNull()?.slot ?: -1)
+                val game = focusGame ?: return false
+                open(game, players.firstOrNull()?.slot ?: -1)
                 true
             }
             Screen.MAZE -> {
@@ -136,10 +156,12 @@ class GameController(
         return true
     }
 
-    private fun startGame(game: Focus, slot: Int) {
+    /** Starts [game]; the maze needs a phone to tilt it, so without one it does nothing. */
+    private fun open(game: Game, slot: Int) {
         when (game) {
-            Focus.BALLOONS -> startBalloons()
-            else -> if (slot >= 0) startMaze(slot)
+            Game.MAZE -> if (slot >= 0) startMaze(slot)
+            Game.GUBBARE -> startBalloons()
+            else -> onWebGame(game)
         }
     }
 

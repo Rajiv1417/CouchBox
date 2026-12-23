@@ -131,4 +131,36 @@ class TvServerTest {
         assertNotNull(pong)
         assertEquals(98765, pong.getInt(8))
     }
+
+    @Test
+    fun launchRequestArrivesOnceAndPartyCodeRoundTrips() {
+        assertNotNull(waitFor(Proto.WELCOME) {
+            send(Proto.HELLO, Proto.HELLO_SIZE) {
+                it.putInt(code)
+                Proto.putName(it, "Launcher", 16)
+            }
+        })
+        repeat(3) {
+            send(Proto.LAUNCH, Proto.LAUNCH_SIZE) {
+                it.put(Game.LUDO.id.toByte())
+                it.put(7)
+            }
+        }
+        send(Proto.LAUNCH, Proto.LAUNCH_SIZE) {
+            it.put(Game.HOME.toByte())
+            it.put(8)
+        }
+        val got = ArrayList<LaunchRequest>()
+        val end = System.currentTimeMillis() + 2_000
+        while (got.size < 2 && System.currentTimeMillis() < end) {
+            got += server.drainLaunches()
+            Thread.sleep(20)
+        }
+        assertEquals(listOf(Game.LUDO.id, Game.HOME), got.map { it.gameId })
+
+        val room = PartyCode.new()
+        assertEquals(room, PartyCode.unpack(PartyCode.pack(room)))
+        assertEquals(null, PartyCode.unpack(12))
+        assertEquals(Game.values().size, Game.values().map { it.id }.toSet().size)
+    }
 }

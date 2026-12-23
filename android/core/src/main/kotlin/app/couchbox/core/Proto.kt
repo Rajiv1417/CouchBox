@@ -14,6 +14,7 @@ object Proto {
     const val DISCOVER_REPLY = 0x04
     const val REJECT = 0x05
     const val REMOTE = 0x10
+    const val LAUNCH = 0x11
     const val HAPTIC = 0x30
     const val STATE = 0x31
     const val PING = 0x40
@@ -35,6 +36,7 @@ object Proto {
     const val DISCOVER_REPLY_SIZE = 24
     const val REJECT_SIZE = 9
     const val REMOTE_SIZE = 56
+    const val LAUNCH_SIZE = 10
     const val HAPTIC_SIZE = 11
     const val PING_SIZE = 12
     const val STATE_SIZE = 13
@@ -43,6 +45,8 @@ object Proto {
     const val SCREEN_LOBBY = 0
     const val SCREEN_MAZE = 1
     const val SCREEN_BALLOONS = 2
+    /** A game from Neon Arcade's pages; STATE's value is the room's [PartyCode]. */
+    const val SCREEN_PARTY = 3
 
     /** A little-endian buffer of [size] bytes with the 8-byte header already written. */
     fun packet(type: Int, player: Int, seq: Int, size: Int): ByteBuffer {

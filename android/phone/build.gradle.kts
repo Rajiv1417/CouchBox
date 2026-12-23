@@ -21,6 +21,14 @@ android {
         versionName = "0.3.$buildNumber"
     }
 
+    sourceSets["main"].apply {
+        res.srcDir(rootProject.file("art/res"))
+        assets.srcDir(rootProject.file("art/assets"))
+    }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
+
     signingConfigs {
         // One fixed debug key in the repo, so every new build installs over the last one.
         getByName("debug") {
@@ -61,4 +69,14 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+
+    // Screenshots of the home screens (see .github/workflows/screens.yml).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.32.2")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

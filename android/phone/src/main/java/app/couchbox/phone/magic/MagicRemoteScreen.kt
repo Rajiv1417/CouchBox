@@ -79,13 +79,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val BG = Color(0xFF14161C)
-private val PANEL = Color(0xFF232733)
-private val KEY = Color(0xFF2E3340)
-private val INK = Color(0xFFE8EAF0)
-private val QUIET = Color(0xFFB0B6C3)
-private val ACCENT = Color(0xFFFFD23F)
-private val GOOD = Color(0xFF3FD17A)
+private val BG = Color.Transparent
+private val PANEL = Color.White
+private val KEY = Color(0xFFE8E7F3)
+private val INK = Color(0xFF1B1F63)
+private val QUIET = Color(0xFF5B5F8A)
+private val ACCENT = Color(0xFFA84300)
+private val GOOD = Color(0xFF157A43)
 
 /**
  * LG Magic Remote style controls: point and move the phone for the cursor, tap the pad to click,

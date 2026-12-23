@@ -37,10 +37,14 @@ data class PlayerView(
     val frozen: Boolean,
 )
 
+/** A phone asked for [gameId] (see [Game]); 0 means back to the home screen. */
+data class LaunchRequest(val slot: Int, val gameId: Int)
+
 /** A button going down on a phone; games read these with [TvServer.drainPresses]. */
 data class ButtonPress(val slot: Int, val bit: Int)
 
 internal class Player(val key: String, val address: InetAddress, val port: Int, val slot: Int) {
+    var launchNonce = -1
     var name = ""
     var lastSeq = -1L
     var lastRxMs = 0L
@@ -101,6 +105,7 @@ class TvServer(
     private val lock = Any()
     private val players = LinkedHashMap<String, Player>()
     private val presses = ArrayList<ButtonPress>()
+    private val launches = ArrayList<LaunchRequest>()
     private val seq = AtomicInteger(0)
     private var socket: DatagramSocket? = null
     @Volatile private var running = false
@@ -116,7 +121,7 @@ class TvServer(
     @Volatile private var stateScore = 0
 
     /** Toggled by the B button on any phone. */
-    @Volatile var debugVisible = true
+    @Volatile var debugVisible = false
 
     /** Called once a second from [update], with the current players (used by the headless test). */
     var onSecond: ((List<PlayerView>) -> Unit)? = null
@@ -188,6 +193,13 @@ class TvServer(
     fun drainPresses(): List<ButtonPress> = synchronized(lock) {
         val out = presses.toList()
         presses.clear()
+        out
+    }
+
+    /** Games phones asked for since the last call, oldest first. */
+    fun drainLaunches(): List<LaunchRequest> = synchronized(lock) {
+        val out = launches.toList()
+        launches.clear()
         out
     }
 
@@ -286,6 +298,7 @@ class TvServer(
             p.pktWindow++
             when (type) {
                 Proto.REMOTE -> if (newest) handleRemote(p, b, length)
+                Proto.LAUNCH -> handleLaunch(p, b, length)
                 Proto.PING -> sendPong(p, b, length)
                 Proto.PONG -> handlePong(p, b, length)
             }
@@ -373,6 +386,16 @@ class TvServer(
         }
         if ((pressed and Proto.BTN_B) != 0) debugVisible = !debugVisible
         if ((pressed and Proto.BTN_PAUSE) != 0) p.paused = !p.paused
+    }
+
+    /** Phones send each request a few times under one nonce, so a lost packet doesn't lose the tap. */
+    private fun handleLaunch(p: Player, b: ByteBuffer, length: Int) {
+        if (length < Proto.LAUNCH_SIZE) return
+        val nonce = b.get(9).toInt() and 0xFF
+        if (nonce == p.launchNonce) return
+        p.launchNonce = nonce
+        if (launches.size < 16) launches += LaunchRequest(p.slot, b.get(8).toInt() and 0xFF)
+        sendHaptic(p, 25, 160)
     }
 
     private fun handlePong(p: Player, b: ByteBuffer, length: Int) {

@@ -20,6 +20,13 @@ android {
         versionName = "0.3.$buildNumber"
     }
 
+    sourceSets["main"].apply {
+        res.srcDir(rootProject.file("art/res"))
+        assets.srcDir(rootProject.file("art/assets"))
+    }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("debug.keystore")
@@ -48,4 +55,8 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation(project(":updater"))
+
+    // Screenshots of the home screens (see .github/workflows/screens.yml).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
+import app.couchbox.core.Game
 import app.couchbox.core.PlayerView
 import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
@@ -27,7 +28,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Draws the lobby (join info, players, tilt dots, game card) and Marble Maze.
+ * Draws the home screen (through [HomePainter]), Marble Maze and Gubbare.
  * Everything is laid out on a 1920x1080 design canvas and scaled to the real screen.
  */
 @SuppressLint("ViewConstructor")
@@ -40,13 +41,10 @@ class GameView(
     private val controller: GameController,
 ) : View(context) {
 
-    private val bg = Color.parseColor("#14161C")
-    private val ink = Color.parseColor("#E8EAF0")
-    private val quiet = Color.parseColor("#8A90A0")
-    private val accent = Color.parseColor("#FFD23F")
-    private val good = Color.parseColor("#3FD17A")
-    private val panel = Color.argb(150, 0, 0, 0)
-    private val grid = Color.argb(16, 255, 255, 255)
+    // The same colours and lettering as the home screen, so every screen feels like one app.
+    private val ink = Color.parseColor("#1B1F63")
+    private val quiet = Color.parseColor("#5B5F8A")
+    private val accent = Color.parseColor("#B4460A")
     private val grey = Color.parseColor("#737380")
     private val colors = intArrayOf(
         Color.parseColor("#FF5A5F"),
@@ -55,8 +53,8 @@ class GameView(
         Color.parseColor("#3FD17A"),
     )
 
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
-    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.createFromAsset(context.assets, "baloo.ttf") }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private var lastFrameNs = 0L
@@ -87,6 +85,7 @@ class GameView(
     private val skyPaint = Paint().apply {
         shader = LinearGradient(0f, 0f, 0f, 1080f, Color.parseColor("#6EC3F4"), Color.parseColor("#D4EEFC"), Shader.TileMode.CLAMP)
     }
+    private val home = HomePainter(context)
     private val oval = RectF()
     private val path = Path()
 
@@ -106,7 +105,7 @@ class GameView(
         controller.update(dt, players)
         clock += dt
 
-        canvas.drawColor(bg)
+        canvas.drawColor(HomePainter.EDGE)
         val scale = min(width / 1920f, height / 1080f)
         canvas.save()
         canvas.translate((width - 1920f * scale) / 2f, (height - 1080f * scale) / 2f)
@@ -114,7 +113,7 @@ class GameView(
         when (controller.screen) {
             GameController.Screen.MAZE -> drawMaze(canvas, players)
             GameController.Screen.BALLOONS -> drawBalloons(canvas, players)
-            GameController.Screen.LOBBY -> drawLobby(canvas, players)
+            GameController.Screen.LOBBY -> drawLobby(canvas, players, dt)
         }
         if (lastCrash != null) drawCrash(canvas, lastCrash)
         canvas.restore()
@@ -129,203 +128,96 @@ class GameView(
         canvas.drawText(s, x, y, p)
     }
 
-    private fun drawLobby(canvas: Canvas, players: List<PlayerView>) {
+    private fun drawLobby(canvas: Canvas, players: List<PlayerView>, dt: Float) {
+        // When a new build turns up, put the remote's focus on the update button.
+        val phase = updates.phase
+        if (phase == UpdateManager.Phase.AVAILABLE && lastUpdatePhase != UpdateManager.Phase.AVAILABLE) controller.focusUpdate()
+        lastUpdatePhase = phase
+
+        val (updateTitle, primary, updateStatus) = updateText()
+        val wifiOn = CursorService.isEnabledCached(context)
+        val keys = KeyService.state(context)
+        home.draw(
+            canvas,
+            HomeState(
+                roomCode = server.roomCode.toString(),
+                address = address,
+                error = server.bindError?.let { "UDP port ${Proto.PORT}: $it" },
+                players = players,
+                game = controller.focusGame,
+                setting = controller.focusSetting,
+                clock = clockFormat.format(Date()),
+                updateTitle = updateTitle,
+                updatePrimary = primary,
+                wifiOn = wifiOn,
+                keysOn = keys == 2,
+                status = statusLine(updateStatus, wifiOn, keys, players.isEmpty()),
+            ),
+            dt,
+        )
+        if (server.debugVisible) {
+            drawTiltDots(canvas, players)
+            drawDebug(canvas, players)
+        }
+    }
+
+    /** With the debug panel open (B on a phone): a crosshair and each phone's raw and smoothed tilt. */
+    private fun drawTiltDots(canvas: Canvas, players: List<PlayerView>) {
         val cx = 960f
         val cy = 540f
-
-        // Crosshair: where a level, calibrated phone puts its dot.
-        fill.color = grid
+        fill.color = Color.argb(60, 27, 31, 99)
         canvas.drawRect(cx - 1f, 40f, cx + 1f, 1040f, fill)
         canvas.drawRect(40f, cy - 1f, 1880f, cy + 1f, fill)
-
-        // Join info, top left.
-        label(canvas, "CouchBox", 60f, 100f, 60f, ink, b = true)
-        val err = server.bindError
-        if (err != null) {
-            label(canvas, "Could not open UDP port ${Proto.PORT}: $err", 60f, 160f, 30f, colors[0])
-        } else {
-            label(canvas, "Room code", 60f, 160f, 28f, quiet)
-            label(canvas, server.roomCode.toString(), 60f, 235f, 72f, accent, b = true)
-            label(canvas, "TV address  $address", 60f, 285f, 30f, ink)
-            if (players.isEmpty()) {
-                label(canvas, "On the phone, open CouchBox:", 60f, 340f, 24f, quiet)
-                label(canvas, "it finds this TV; type the room code once.", 60f, 372f, 24f, quiet)
-            }
-        }
-
-        // Dots.
-        val halfW = 960f - 60f
-        val halfH = 540f - 60f
         for (p in players) {
             if (!p.hasInput) continue
             val c = if (p.frozen) grey else colors[p.slot % colors.size]
-            if (server.debugVisible) {
-                fill.color = c
-                fill.alpha = 90
-                canvas.drawCircle(cx + p.rawX * halfW, cy + p.rawY * halfH, 10f, fill)
-            }
             fill.color = c
+            fill.alpha = 90
+            canvas.drawCircle(cx + p.rawX * 900f, cy + p.rawY * 480f, 10f, fill)
             fill.alpha = 255
-            val x = cx + p.x * halfW
-            val y = cy + p.y * halfH
+            val x = cx + p.x * 900f
+            val y = cy + p.y * 480f
             canvas.drawCircle(x, y, 34f + 16f * p.pulse, fill)
-            label(canvas, (p.slot + 1).toString(), x - 10f, y + 12f, 34f, bg, b = true)
-            if (p.paused) label(canvas, "PAUSED", x - 48f, y - 50f, 24f, c, b = true)
+            label(canvas, (p.slot + 1).toString(), x - 10f, y + 12f, 34f, ink, b = true)
         }
-
-        // Player list, top right.
-        var ly = 100f
-        val lx = 1400f
-        label(canvas, "Players ${players.size}/${TvServer.MAX_PLAYERS}", lx, ly, 30f, ink, b = true)
-        for (p in players) {
-            ly += 48f
-            fill.color = colors[p.slot % colors.size]
-            fill.alpha = 255
-            canvas.drawCircle(lx + 14f, ly - 10f, 12f, fill)
-            val ping = if (p.pingMedianMs >= 0) "${p.pingMedianMs} ms" else "..."
-            label(canvas, "${p.name.take(16)}   $ping", lx + 40f, ly, 28f, ink)
-        }
-
-        // When a new build turns up, put the remote's focus on the update button.
-        val phase = updates.phase
-        if (phase == UpdateManager.Phase.AVAILABLE && lastUpdatePhase != UpdateManager.Phase.AVAILABLE) {
-            controller.lobbyFocus = GameController.Focus.UPDATE
-        }
-        lastUpdatePhase = phase
-
-        drawMazeCard(canvas, players)
-        drawBalloonCard(canvas, players)
-        drawPartyCard(canvas)
-        drawUpdateButton(canvas)
-        drawPairButton(canvas)
-        if (server.debugVisible) drawDebug(canvas, players)
     }
 
-    // ------------------------------------------------------------ lobby game card
-
-    private fun cardBase(canvas: Canvas, top: Float): Float {
-        val left = 640f
-        fill.color = Color.parseColor("#232733")
-        fill.alpha = 235
-        canvas.drawRoundRect(left, top, left + 660f, top + 160f, 22f, 22f, fill)
-        fill.alpha = 255
-        return left
-    }
-
-    private fun cardText(canvas: Canvas, left: Float, top: Float, title: String, sub: String, focus: GameController.Focus, players: List<PlayerView>, needsPhone: Boolean) {
-        label(canvas, title, left + 170f, top + 58f, 38f, ink, b = true)
-        label(canvas, sub, left + 170f, top + 96f, 23f, quiet)
-        val focused = controller.lobbyFocus == focus
-        val hint = when {
-            needsPhone && players.isEmpty() -> "Connect a phone to play"
-            focused -> "Press A on the phone or OK on the remote"
-            else -> "Arrow keys to choose"
-        }
-        label(canvas, hint, left + 170f, top + 136f, 24f, if (focused && !(needsPhone && players.isEmpty())) accent else quiet, b = focused)
-        if (focused) focusRing(canvas, left, top, left + 660f, top + 160f, 22f)
-    }
-
-    private fun drawMazeCard(canvas: Canvas, players: List<PlayerView>) {
-        val top = 40f
-        val left = cardBase(canvas, top)
-        fill.color = wood
-        canvas.drawRoundRect(left + 22f, top + 22f, left + 138f, top + 138f, 16f, 16f, fill)
-        fill.color = holeInside
-        canvas.drawCircle(left + 104f, top + 104f, 15f, fill)
-        fill.color = Color.parseColor("#D9DDE4")
-        canvas.drawCircle(left + 58f, top + 60f, 17f, fill)
-        cardText(canvas, left, top, "Marble Maze", "${Levels.all.size} levels  ·  tilt the board, dodge the holes", GameController.Focus.MAZE, players, needsPhone = true)
-    }
-
-    private fun drawBalloonCard(canvas: Canvas, players: List<PlayerView>) {
-        val top = 216f
-        val left = cardBase(canvas, top)
-        fill.color = Color.parseColor("#9ED8F7")
-        canvas.drawRoundRect(left + 22f, top + 22f, left + 138f, top + 138f, 16f, 16f, fill)
-        drawBalloonShape(canvas, left + 56f, top + 66f, 24f, balloonColors[0], 0f)
-        drawBalloonShape(canvas, left + 102f, top + 56f, 22f, balloonColors[2], 0f)
-        drawBalloonShape(canvas, left + 84f, top + 98f, 20f, balloonColors[1], 0f)
-        cardText(canvas, left, top, "Gubbare", "For little ones  ·  fly the bird, pop balloons", GameController.Focus.BALLOONS, players, needsPhone = false)
-    }
-
-    /** Party Games sits under the join info on the left; it needs no CouchBox phone. */
-    private fun drawPartyCard(canvas: Canvas) {
-        val left = 60f
-        val top = 404f
-        val right = 600f
-        val bottom = 564f
-        fill.color = Color.parseColor("#232733")
-        fill.alpha = 235
-        canvas.drawRoundRect(left, top, right, bottom, 22f, 22f, fill)
-        fill.alpha = 255
-        // A small Ludo board.
-        val bx = left + 22f
-        val by = top + 22f
-        fill.color = Color.parseColor("#FFFAF0")
-        canvas.drawRoundRect(bx, by, bx + 116f, by + 116f, 16f, 16f, fill)
-        for (i in 0..3) {
-            val x = bx + 10f + (i % 2) * 54f
-            val y = by + 10f + (i / 2) * 54f
-            fill.color = colors[i]
-            canvas.drawRoundRect(x, y, x + 42f, y + 42f, 9f, 9f, fill)
-            fill.color = Color.WHITE
-            canvas.drawCircle(x + 21f, y + 21f, 10f, fill)
-        }
-        label(canvas, "Party Games", left + 160f, top + 58f, 38f, ink, b = true)
-        label(canvas, "Ludo, Carrom, Teen Patti, Chess...", left + 160f, top + 96f, 22f, quiet)
-        val focused = controller.lobbyFocus == GameController.Focus.PARTY
-        label(canvas, if (focused) "Press OK, then phones scan the QR" else "Up to 8 phones join by QR", left + 160f, top + 136f, 22f, if (focused) accent else quiet, b = focused)
-        if (focused) focusRing(canvas, left, top, right, bottom, 22f)
-    }
-
-    private fun focusRing(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
-        fill.style = Paint.Style.STROKE
-        fill.strokeWidth = 5f
-        fill.color = Color.WHITE
-        canvas.drawRoundRect(l - 7f, t - 7f, r + 7f, b + 7f, radius + 7f, radius + 7f, fill)
-        fill.style = Paint.Style.FILL
-    }
-
-    /**
-     * The update button under the game card. Arrow keys on the remote move focus here;
-     * OK checks for updates, installs a ready one, or opens the install permission.
-     */
-    private fun drawUpdateButton(canvas: Canvas) {
-        val left = 640f
-        val right = 1300f
-        val top = 404f
-        val bottom = 470f
+    /** The update button: its title, whether it wants attention, and the line under it. */
+    private fun updateText(): Triple<String, Boolean, String> {
         val cur = updates.currentBuild
         val latest = updates.latestBuild
-        val checked = if (updates.lastCheckMs > 0) "checked ${clockFormat.format(Date(updates.lastCheckMs))}" else "not checked yet"
-        val (title, primary, status) = when (updates.phase) {
-            UpdateManager.Phase.IDLE, UpdateManager.Phase.CHECKING ->
-                Triple("Checking for updates...", false, "Build $cur")
-            UpdateManager.Phase.UP_TO_DATE ->
-                Triple("Check for updates", false, "Build $cur  ·  up to date  ·  $checked")
-            UpdateManager.Phase.AVAILABLE ->
-                Triple("Install update: build $latest", true, "Build $cur now  ·  build $latest is ready  ·  press OK")
-            UpdateManager.Phase.NEEDS_PERMISSION ->
-                Triple("Allow CouchBox to install updates", true, "Press OK, switch it on, then press Back to return")
-            UpdateManager.Phase.DOWNLOADING ->
-                Triple("Downloading... ${updates.progress}%", false, "Build $cur")
-            UpdateManager.Phase.INSTALLING ->
-                Triple("Installing...", false, "Confirm on the screen that opens")
+        return when (updates.phase) {
+            UpdateManager.Phase.IDLE, UpdateManager.Phase.CHECKING -> Triple("Check ho raha hai", false, "Build $cur")
+            UpdateManager.Phase.UP_TO_DATE -> Triple("Update check", false, "Build $cur  ·  sabse naya")
+            UpdateManager.Phase.AVAILABLE -> Triple("Update karo", true, "Naya build $latest taiyar hai (abhi $cur)  ·  OK dabao")
+            UpdateManager.Phase.NEEDS_PERMISSION -> Triple("Update allow karo", true, "OK dabao, CouchBox ko install karne do, phir Back dabao")
+            UpdateManager.Phase.DOWNLOADING -> Triple("Download ${updates.progress}%", false, "Build $cur")
+            UpdateManager.Phase.INSTALLING -> Triple("Install ho raha hai", false, "Jo screen khule us par haan karo")
             UpdateManager.Phase.ERROR ->
-                Triple(if (latest > cur) "Retry update" else "Check for updates", true, (updates.message ?: "Update error").take(70))
+                Triple(if (latest > cur) "Dobara update" else "Update check", latest > cur, (updates.message ?: "Update nahi hua").take(90))
         }
-        fill.color = if (primary) accent else Color.parseColor("#232733")
-        fill.alpha = 255
-        canvas.drawRoundRect(left, top, right, bottom, 33f, 33f, fill)
-        val p = bold
-        p.textSize = 28f
-        label(canvas, title, (left + right) / 2f - p.measureText(title) / 2f, top + 43f, 28f, if (primary) bg else ink, b = true)
-        if (controller.lobbyFocus == GameController.Focus.UPDATE) focusRing(canvas, left, top, right, bottom, 33f)
-        text.textSize = 22f
-        label(canvas, status, (left + right) / 2f - text.measureText(status) / 2f, bottom + 34f, 22f, quiet)
-        text.textSize = 20f
-        val keys = "Arrow keys: move  ·  OK: select"
-        label(canvas, keys, (left + right) / 2f - text.measureText(keys) / 2f, bottom + 62f, 20f, Color.argb(140, 138, 144, 160))
+    }
+
+    /** The line at the bottom, about whatever the remote is on. */
+    private fun statusLine(updateStatus: String, wifiOn: Boolean, keys: Int, noPhone: Boolean): String {
+        controller.focusGame?.let { g ->
+            return if (noPhone && g == Game.MAZE) "${g.title}: pehle phone jodo" else "${g.title}: ${g.tag}  ·  OK dabao, ya phone par tap karo"
+        }
+        val phones = CursorService.phones
+        return when (controller.focusSetting) {
+            GameController.Setting.PAIR -> controller.pairStatus ?: "Phone ko Bluetooth se jodo (ek baar). Wi-Fi zyada aasaan hai"
+            GameController.Setting.KEYS -> controller.keysStatus ?: when (keys) {
+                2 -> "On hai: phone ke arrows, OK aur scroll har app mein chalte hain, YouTube mein bhi"
+                1 -> "Bas ek kadam aur: OK dabao aur CouchBox keyboard chuno"
+                else -> "YouTube jaise apps mein phone se arrows chalane ke liye. OK dabao"
+            }
+            GameController.Setting.WIFI -> when {
+                wifiOn && phones > 0 -> "Wi-Fi remote: $phones phone juda hua"
+                wifiOn -> "Wi-Fi remote On hai: phone par Magic Remote kholo"
+                else -> controller.wifiStatus ?: "Phone ko TV ka Magic Remote banao. On karne ke liye OK dabao"
+            }
+            else -> updateStatus
+        }.take(110)
     }
 
     // ------------------------------------------------------------ Marble Maze
@@ -345,6 +237,7 @@ class GameView(
 
     private fun drawMaze(canvas: Canvas, players: List<PlayerView>) {
         val g = controller.maze ?: return
+        home.drawBackground(canvas)
         val level = g.level
         val me = players.firstOrNull { it.slot == controller.controllerSlot }
         val myColor = colors[(if (controller.controllerSlot >= 0) controller.controllerSlot else 0) % colors.size]
@@ -352,16 +245,16 @@ class GameView(
         // HUD.
         label(canvas, "Level ${controller.levelIndex + 1}/${Levels.all.size}  ·  ${level.name}", 160f, 72f, 40f, ink, b = true)
         val best = controller.best(controller.levelIndex)
-        label(canvas, if (best > 0f) "Best ${formatTime(best)}" else "No best time yet", 160f, 114f, 26f, quiet)
+        label(canvas, if (best > 0f) "Best ${formatTime(best)}" else "Abhi koi record nahi", 160f, 114f, 26f, quiet)
         centered(canvas, formatTime(g.elapsed), 100f, 64f, accent, b = true)
-        val who = me?.name ?: "waiting for a phone"
+        val who = me?.name ?: "phone ka intezaar"
         bold.textSize = 28f
         val whoW = bold.measureText(who)
         fill.color = myColor
         fill.alpha = 255
         canvas.drawCircle(1760f - whoW - 26f, 62f, 12f, fill)
         label(canvas, who, 1760f - whoW, 72f, 28f, ink, b = true)
-        val falls = "Falls ${g.falls}"
+        val falls = "Gire ${g.falls}"
         text.textSize = 26f
         label(canvas, falls, 1760f - text.measureText(falls), 114f, 26f, quiet)
         if (server.debugVisible && me != null) {
@@ -424,7 +317,7 @@ class GameView(
         // Start ring and pulsing goal.
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = 4f
-        fill.color = Color.argb(110, 255, 255, 255)
+        fill.color = Color.argb(150, 255, 255, 255)
         canvas.drawCircle(g.startX, g.startY, c * 0.36f, fill)
         fill.color = goalColor
         canvas.drawCircle(g.goalX, g.goalY, c * 0.36f + 6f * (1f + sin(clock * 5f)), fill)
@@ -457,10 +350,10 @@ class GameView(
 
         // Messages over the board.
         when {
-            me == null -> overlay(canvas, "Waiting for a phone", "Connect CouchBox on a phone, then press A", null)
-            me.frozen -> overlay(canvas, "Lost the phone", "Check the Wi-Fi; the game carries on when it is back", null)
-            me.paused -> overlay(canvas, "Paused", "Press Pause on the phone to carry on", null)
-            g.state == MazeGame.State.INTRO -> overlay(canvas, "Level ${controller.levelIndex + 1}", level.name, "Tilt to roll the marble to the green goal")
+            me == null -> overlay(canvas, "Phone ka intezaar", "Phone par CouchBox kholo aur TV se jodo", null)
+            me.frozen -> overlay(canvas, "Phone ka signal gaya", "Wi-Fi dekho; phone aate hi game chalega", null)
+            me.paused -> overlay(canvas, "Ruka hua hai", "Chalane ke liye phone par Pause dabao", null)
+            g.state == MazeGame.State.INTRO -> overlay(canvas, "Level ${controller.levelIndex + 1}", level.name, "Phone jhukao, goli ko hare nishan tak le jao")
             g.state == MazeGame.State.DONE -> {
                 val res = controller.result
                 if (controller.allDone) {
@@ -468,14 +361,14 @@ class GameView(
                         canvas,
                         "Saare ${Levels.all.size} levels poore!",
                         "Total ${formatTime(controller.totalTime)}",
-                        "A on the phone or OK: play again   ·   Back: lobby",
+                        "Phone par A, ya OK: dobara khelo   ·   Back: home",
                     )
                 } else if (res != null) {
                     overlay(
                         canvas,
                         "Shabash! ${formatTime(res.seconds)}",
-                        if (res.newBest) "New best time!" else "Best ${formatTime(res.best)}",
-                        "A on the phone or OK: next level   ·   Back: lobby",
+                        if (res.newBest) "Naya record!" else "Best ${formatTime(res.best)}",
+                        "Phone par A, ya OK: agla level   ·   Back: home",
                     )
                 }
             }
@@ -649,70 +542,28 @@ class GameView(
 
         if (players.none { it.hasInput }) {
             bold.textSize = 34f
-            val msg = "Connect a phone to fly the bird"
+            val msg = "Chidiya udane ke liye phone jodo"
             label(canvas, msg, 960f - bold.measureText(msg) / 2f, 1010f, 34f, Color.parseColor("#1F3A5F"), b = true)
         }
-        label(canvas, "Back: lobby", 40f, 1050f, 22f, Color.argb(150, 20, 50, 80))
+        label(canvas, "Back: home", 40f, 1050f, 22f, Color.argb(150, 20, 50, 80))
     }
 
     private fun overlay(canvas: Canvas, title: String, line: String, hint: String?) {
-        fill.color = Color.argb(185, 10, 12, 16)
-        canvas.drawRoundRect(560f, 420f, 1360f, if (hint != null) 690f else 640f, 28f, 28f, fill)
+        fill.color = Color.argb(60, 27, 31, 99)
+        canvas.drawRoundRect(554f, 422f, 1366f, if (hint != null) 702f else 652f, 40f, 40f, fill)
+        fill.color = Color.WHITE
+        canvas.drawRoundRect(560f, 420f, 1360f, if (hint != null) 690f else 640f, 34f, 34f, fill)
         centered(canvas, title, 515f, 58f, ink, b = true)
         centered(canvas, line, 580f, 32f, accent)
         if (hint != null) centered(canvas, hint, 645f, 24f, quiet)
     }
 
-    /** The Magic Remote buttons: Wi-Fi remote (cursor service), arrow keys (keyboard), Bluetooth. */
-    private fun drawPairButton(canvas: Canvas) {
-        val top = 566f
-        val bottom = 618f
-        val wifiOn = CursorService.isEnabledCached(context)
-        val keys = KeyService.state(context)
-        remoteButton(canvas, 640f, 850f, top, bottom, "Wi-Fi remote", GameController.Focus.WIFI, if (wifiOn) good else null)
-        remoteButton(canvas, 865f, 1075f, top, bottom, "Arrow keys", GameController.Focus.KEYS, if (keys == 2) good else null)
-        remoteButton(canvas, 1090f, 1300f, top, bottom, "Bluetooth", GameController.Focus.PAIR, null)
-
-        val phones = CursorService.phones
-        val status = when (controller.lobbyFocus) {
-            GameController.Focus.PAIR -> controller.pairStatus ?: "Pair a phone over Bluetooth (one time). Wi-Fi is easier"
-            GameController.Focus.KEYS -> controller.keysStatus ?: when (keys) {
-                2 -> "On: arrows, OK and scroll from the phone work in every app (YouTube too)"
-                1 -> "Switched on; press OK to make it the current keyboard"
-                else -> "For YouTube & co: lets the phone press real arrow keys. Press OK to set up"
-            }
-            else -> when {
-                wifiOn && phones > 0 -> "Wi-Fi remote: $phones phone${if (phones > 1) "s" else ""} connected"
-                wifiOn -> "Wi-Fi remote is on: open Magic Remote on the phone"
-                else -> controller.wifiStatus ?: "Phone as an LG-style Magic Remote over Wi-Fi: press OK to switch on"
-            }
-        }.take(90)
-        text.textSize = 20f
-        label(canvas, status, 970f - text.measureText(status) / 2f, bottom + 30f, 20f, quiet)
-    }
-
-    private fun remoteButton(canvas: Canvas, left: Float, right: Float, top: Float, bottom: Float, title: String, focus: GameController.Focus, dot: Int?) {
-        fill.color = Color.parseColor("#232733")
-        fill.alpha = 255
-        canvas.drawRoundRect(left, top, right, bottom, 26f, 26f, fill)
-        bold.textSize = 22f
-        val w = bold.measureText(title)
-        var tx = (left + right) / 2f - w / 2f
-        if (dot != null) {
-            fill.color = dot
-            canvas.drawCircle(tx - 4f, (top + bottom) / 2f, 8f, fill)
-            tx += 10f
-        }
-        label(canvas, title, tx, top + 34f, 22f, ink, b = true)
-        if (controller.lobbyFocus == focus) focusRing(canvas, left, top, right, bottom, 26f)
-    }
-
     private fun drawCrash(canvas: Canvas, crash: String) {
         val lines = crash.lines().take(9)
         val top = 700f
-        fill.color = Color.argb(200, 60, 0, 0)
+        fill.color = Color.parseColor("#FFE3E3")
         canvas.drawRect(1100f, top, 1880f, top + 40f + lines.size * 28f, fill)
-        label(canvas, "Last run crashed. Please send a photo of this:", 1115f, top + 30f, 22f, colors[0], b = true)
+        label(canvas, "Pichhli baar app band ho gaya tha. Iski photo bhej do:", 1115f, top + 30f, 22f, colors[0], b = true)
         var y = top + 58f
         for (l in lines) {
             label(canvas, l.take(70), 1115f, y, 18f, ink)
@@ -723,7 +574,7 @@ class GameView(
     private fun drawDebug(canvas: Canvas, players: List<app.couchbox.core.PlayerView>) {
         val rowH = 36f
         val top = 1080f - 60f - rowH * (players.size + 1)
-        fill.color = panel
+        fill.color = Color.argb(240, 255, 255, 255)
         canvas.drawRect(40f, top - 50f, 1580f, 1040f, fill)
         label(
             canvas,

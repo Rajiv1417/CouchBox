@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +13,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -19,11 +21,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
+import app.couchbox.core.Game
+import app.couchbox.core.PartyCode
+import app.couchbox.core.Proto
 
 /**
- * Party Games: Neon Arcade's TV mode (Ludo, Carrom, Teen Patti, Nagar Seth...) full screen.
- * The page hosts the room and shows the QR code; phones join from their browser or the Neon Arcade
- * app, so nothing here talks to CouchBox's own phone connection. New games arrive with the website.
+ * One of the games that run from Neon Arcade's pages (Ludo, Carrom, Teen Patti...), in CouchBox mode:
+ * the page shows only that game, in CouchBox's look. This screen makes the room's code and passes it
+ * to connected phones through [TvLink], so CouchBox phones join by themselves; guests scan the QR.
  */
 class PartyActivity : Activity() {
     private var web: WebView? = null
@@ -31,15 +36,34 @@ class PartyActivity : Activity() {
     private lateinit var note: TextView
     private val main = Handler(Looper.getMainLooper())
     private var failed = false
+    private var game = Game.LUDO
+    private var lastTick = 0L
+
+    /** Keeps the phones' connection alive while the home screen is covered, and hears "back to home". */
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = System.nanoTime()
+            TvLink.server?.let { s ->
+                s.update(((now - lastTick) / 1e9f).coerceIn(0.001f, 0.2f))
+                s.drainPresses()
+                if (s.drainLaunches().any { it.gameId == Game.HOME }) leave()
+            }
+            lastTick = now
+            clock.postDelayed(this, 50)
+        }
+    }
+    private val clock = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#E6E5FA")) }
+        game = Game.byId(intent.getIntExtra(EXTRA_GAME, 0))?.takeIf { it.web != null } ?: Game.LUDO
+        root = FrameLayout(this).apply { setBackgroundResource(R.drawable.home_bg) }
         note = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 22f
+            textSize = 24f
+            typeface = Typeface.createFromAsset(assets, "baloo.ttf")
             setTextColor(Color.parseColor("#1B1F63"))
         }
         root.addView(note, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -51,7 +75,7 @@ class PartyActivity : Activity() {
     private fun open() {
         failed = false
         closeWeb()
-        showNote("Party Games khul raha hai...")
+        showNote("${game.title} khul raha hai...")
         val w = try {
             WebView(this)
         } catch (e: Exception) {
@@ -74,8 +98,15 @@ class PartyActivity : Activity() {
         w.isHorizontalScrollBarEnabled = false
         w.webViewClient = Client()
         root.addView(w, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        w.loadUrl(URL)
+        w.addJavascriptInterface(Bridge(), "CouchBoxApp")
+        w.loadUrl("https://$HOST/Neon-Arcade/?tv=1&cb=1&game=${game.web}&code=$roomCode")
         w.requestFocus()
+    }
+
+    /** What the page may call. */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun home(@Suppress("UNUSED_PARAMETER") first: Boolean) = clock.post { leave() }.let { }
     }
 
     private inner class Client : WebViewClient() {
@@ -121,7 +152,7 @@ class PartyActivity : Activity() {
     private fun fail(s: String) {
         failed = true
         closeWeb()
-        showNote("$s\n\nBack: CouchBox")
+        showNote("$s\n\nBack: home")
     }
 
     private fun closeWeb() {
@@ -149,25 +180,45 @@ class PartyActivity : Activity() {
     private fun back() {
         val w = web
         if (w == null || note.visibility == View.VISIBLE) {
-            finish()
+            leave()
             return
         }
-        w.evaluateJavascript("typeof tvBack==='function'?tvBack():false") { r -> if (r != "true") main.postDelayed({ finish() }, 200) }
+        w.evaluateJavascript("typeof tvBack==='function'?tvBack():false") { r -> if (r != "true") main.postDelayed({ leave() }, 150) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun leave() {
+        if (isFinishing) return
+        finish()
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
     override fun onResume() {
         super.onResume()
         web?.onResume()
+        TvLink.server?.setScreen(Proto.SCREEN_PARTY, PartyCode.pack(roomCode))
+        lastTick = System.nanoTime()
+        clock.removeCallbacks(tick)
+        clock.post(tick)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        clock.removeCallbacks(tick)
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        clock.removeCallbacksAndMessages(null)
         closeWeb()
         super.onDestroy()
     }
 
     companion object {
         private const val HOST = "rajiv1417.github.io"
-        private const val URL = "https://$HOST/Neon-Arcade/?tv=1"
+        const val EXTRA_GAME = "game"
+
+        /** One room for as long as the app runs, so phones find it again after switching games. */
+        private val roomCode: String by lazy { PartyCode.new() }
     }
 }

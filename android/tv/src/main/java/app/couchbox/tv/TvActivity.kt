@@ -12,7 +12,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
+import app.couchbox.core.Game
 import app.couchbox.core.Net
+import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
 import app.couchbox.updater.UpdateManager
 import java.io.File
@@ -52,16 +54,28 @@ class TvActivity : Activity() {
         sounds = Sounds()
         controller = GameController(s, getSharedPreferences("couchbox", Context.MODE_PRIVATE), sounds)
 
-        controller.onParty = ::openParty
+        controller.onWebGame = ::openWebGame
+        TvLink.server = s
 
         setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates, controller))
     }
 
-    private fun openParty() = startActivity(Intent(this, PartyActivity::class.java))
+    private fun openWebGame(game: Game) {
+        startActivity(Intent(this, PartyActivity::class.java).putExtra(PartyActivity.EXTRA_GAME, game.id))
+        fade()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun fade() = overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
 
     override fun onResume() {
         super.onResume()
-        server?.drainPresses()   // buttons tapped on a phone while Party Games was open don't count here
+        server?.let {
+            // Back from a party game: phones return to their home screen, and old taps don't count.
+            it.drainPresses()
+            it.drainLaunches()
+            if (it.screenId == Proto.SCREEN_PARTY) it.setScreen(Proto.SCREEN_LOBBY)
+        }
         // Back from the "install unknown apps" screen: carry on with the update if it is now allowed.
         if (updates.phase == UpdateManager.Phase.NEEDS_PERMISSION && updates.canInstall()) {
             updates.downloadAndInstall()
@@ -73,6 +87,7 @@ class TvActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         server?.close()
+        if (TvLink.server === server) TvLink.server = null
         server = null
         if (::sounds.isInitialized) sounds.release()
         try {
@@ -87,27 +102,22 @@ class TvActivity : Activity() {
         val inLobby = controller.screen == GameController.Screen.LOBBY
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (inLobby && controller.lobbyFocus == GameController.Focus.PARTY) {
-                    openParty()
-                } else if (inLobby && controller.lobbyFocus == GameController.Focus.UPDATE) {
-                    updateAction()
-                } else if (inLobby && controller.lobbyFocus == GameController.Focus.PAIR) {
-                    makeVisible()
-                } else if (inLobby && controller.lobbyFocus == GameController.Focus.WIFI) {
-                    openWifiRemoteSettings()
-                } else if (inLobby && controller.lobbyFocus == GameController.Focus.KEYS) {
-                    setUpKeyboard()
-                } else {
-                    controller.onOk(s.snapshot())
+                when (if (inLobby) controller.focusSetting else null) {
+                    GameController.Setting.UPDATE -> updateAction()
+                    GameController.Setting.PAIR -> makeVisible()
+                    GameController.Setting.WIFI -> openWifiRemoteSettings()
+                    GameController.Setting.KEYS -> setUpKeyboard()
+                    null -> controller.onOk(s.snapshot())
                 }
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT -> if (inLobby) {
-                controller.moveFocus(-1)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT -> if (inLobby) {
-                controller.moveFocus(1)
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (inLobby) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> controller.moveFocus(0, -1)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> controller.moveFocus(0, 1)
+                    KeyEvent.KEYCODE_DPAD_LEFT -> controller.moveFocus(-1, 0)
+                    else -> controller.moveFocus(1, 0)
+                }
                 return true
             }
             KeyEvent.KEYCODE_BACK -> if (controller.onBack()) return true
@@ -125,10 +135,10 @@ class TvActivity : Activity() {
         val path = "Device Preferences > Accessibility > CouchBox Wi-Fi remote"
         val candidates = listOf(
             Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS) to
-                "Pick \"CouchBox Wi-Fi remote\", switch it on, then press Back",
+                "\"CouchBox Wi-Fi remote\" chuno, On karo, phir Back dabao",
             Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.accessibility.AccessibilityActivity") to
-                "Pick \"CouchBox Wi-Fi remote\", switch it on, then press Back",
-            Intent(android.provider.Settings.ACTION_SETTINGS) to "In Settings go to $path",
+                "\"CouchBox Wi-Fi remote\" chuno, On karo, phir Back dabao",
+            Intent(android.provider.Settings.ACTION_SETTINGS) to "Settings mein jao: $path",
         )
         for ((intent, hint) in candidates) {
             val target = realActivity(intent) ?: continue
@@ -140,7 +150,7 @@ class TvActivity : Activity() {
                 // try the next one
             }
         }
-        controller.wifiStatus = "Open the TV's Settings > $path"
+        controller.wifiStatus = "TV ki Settings kholo > $path"
     }
 
     /**
@@ -149,19 +159,19 @@ class TvActivity : Activity() {
      */
     private fun setUpKeyboard() {
         if (KeyService.isCurrent(this)) {
-            controller.keysStatus = "Already on: arrows, OK and scroll work in every app"
+            controller.keysStatus = "Pehle se On hai: arrows, OK aur scroll har app mein chalte hain"
             return
         }
         if (KeyService.isEnabled(this)) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.showInputMethodPicker()
-            controller.keysStatus = "Pick \"CouchBox keyboard\" in the list"
+            controller.keysStatus = "List mein \"CouchBox keyboard\" chuno"
             return
         }
         val path = "Device Preferences > Keyboard > Manage keyboards > CouchBox keyboard: on"
         val candidates = listOf(
-            Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS) to "Switch on \"CouchBox keyboard\", press Back, then OK here again",
-            Intent(android.provider.Settings.ACTION_SETTINGS) to "In Settings: $path",
+            Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS) to "\"CouchBox keyboard\" On karo, Back dabao, phir yahan dobara OK",
+            Intent(android.provider.Settings.ACTION_SETTINGS) to "Settings mein: $path",
         )
         for ((intent, hint) in candidates) {
             val target = realActivity(intent) ?: continue
@@ -173,7 +183,7 @@ class TvActivity : Activity() {
                 // try the next one
             }
         }
-        controller.keysStatus = "Open the TV's Settings > $path"
+        controller.keysStatus = "TV ki Settings kholo > $path"
     }
 
     /** The first real (not the system's empty chooser) activity that answers [intent], as package to class. */
@@ -209,9 +219,9 @@ class TvActivity : Activity() {
                 REQ_VISIBLE,
             )
             visibleAskedAt = android.os.SystemClock.elapsedRealtime()
-            controller.pairStatus = "Asking the TV to become visible..."
+            controller.pairStatus = "TV ko dikhne layak bana rahe hain..."
         } catch (e: ActivityNotFoundException) {
-            controller.pairStatus = "Not allowed on this TV: use Settings > Remotes & Accessories > Add accessory"
+            controller.pairStatus = "Is TV par yahan se nahi hoga: Settings > Remotes & Accessories > Add accessory"
         } catch (e: SecurityException) {
             controller.pairStatus = "Bluetooth permission missing: ${e.message ?: ""}".take(80)
         }
@@ -222,10 +232,10 @@ class TvActivity : Activity() {
         if (requestCode != REQ_VISIBLE) return
         val quick = android.os.SystemClock.elapsedRealtime() - visibleAskedAt < 1_500
         controller.pairStatus = when {
-            resultCode > 0 -> "Visible for 3 minutes: on the phone, Bluetooth settings > Pair new device > this TV"
+            resultCode > 0 -> "3 minute tak dikhega: phone par Bluetooth settings > Pair new device > ye TV"
             // An instant "no" with nothing shown means the TV itself blocks apps from doing this.
-            quick -> "This TV doesn't let apps make it visible. Use the Wi-Fi remote instead"
-            else -> "Not made visible. Press OK to try again"
+            quick -> "Ye TV Bluetooth par dikhne nahi deta. Wi-Fi remote use karo"
+            else -> "Nahi hua. Dobara koshish ke liye OK dabao"
         }
     }
 
@@ -250,6 +260,11 @@ class TvActivity : Activity() {
             else -> Unit   // busy checking, downloading or installing
         }
     }
+}
+
+/** The phones' connection, shared with [PartyActivity] while it is on top. */
+object TvLink {
+    @Volatile var server: TvServer? = null
 }
 
 /** Saves an uncaught crash to a file, so the next launch can show it on screen. */

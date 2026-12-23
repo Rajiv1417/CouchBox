@@ -1,14 +1,17 @@
 package app.couchbox.phone
 
-import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -16,40 +19,24 @@ import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,9 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.couchbox.core.Proto
 import app.couchbox.phone.magic.AirPointer
@@ -70,13 +54,7 @@ import app.couchbox.phone.magic.RemoteKey
 import app.couchbox.phone.magic.WifiRemote
 import app.couchbox.updater.UpdateManager
 
-private val BG = Color(0xFF14161C)
-private val PANEL = Color(0xFF232733)
-private val INK = Color(0xFFE8EAF0)
-private val QUIET = Color(0xFFB0B6C3)
-private val ACCENT = Color(0xFFFFD23F)
-private val GREY = Color(0xFF8A90A0)
-private val PLAYER_COLORS = listOf(Color(0xFFFF5A5F), Color(0xFF3FA7FF), Color(0xFFFFD23F), Color(0xFF3FD17A))
+private val PLAYER_COLORS = Look.players
 
 class MainActivity : ComponentActivity() {
     private lateinit var motion: MotionInput
@@ -122,10 +100,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         motion = MotionInput(this)
         client = CouchClient(this, motion)
+        client.playerName = getSharedPreferences("couchbox", Context.MODE_PRIVATE).getString("name", "") ?: ""
         updates = UpdateManager(this, "couchbox-phone.apk")
         updates.onChange = { runOnUiThread { updateTick.intValue++ } }
         updates.check(force = true)
@@ -134,7 +114,7 @@ class MainActivity : ComponentActivity() {
         val savedCode = prefs.getString("code", "") ?: ""
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Look.navy, surface = Look.top, background = Look.top, onSurface = Look.navy)) {
                 val hub = magicHub
                 val pointer = airPointer
                 val remoteLinked = magicOpen.value && hub != null && hub.mode != MagicHub.Mode.NONE
@@ -148,15 +128,23 @@ class MainActivity : ComponentActivity() {
                 }
                 SideEffect {
                     if (requestedOrientation != wantOrientation) requestedOrientation = wantOrientation
-                    // Dark status-bar icons on the white remote, light ones elsewhere.
-                    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = remoteLinked
+                    // Every screen is light, so the bar icons are dark.
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = true
+                        isAppearanceLightNavigationBars = true
+                    }
                 }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = if (remoteLinked) Color.White else BG,
+                    color = if (remoteLinked) Color.White else Look.top,
                 ) {
                   // Keep everything clear of the status bar, the navigation bar and any notch.
-                  Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                  Box(
+                      Modifier
+                          .fillMaxSize()
+                          .then(if (remoteLinked) Modifier else Modifier.background(Look.page))
+                          .windowInsetsPadding(WindowInsets.safeDrawing),
+                  ) {
                     if (magicOpen.value && hub != null && pointer != null) {
                         MagicRemoteScreen(
                             hub = hub,
@@ -165,22 +153,42 @@ class MainActivity : ComponentActivity() {
                             onAllowBluetooth = { askBluetoothPermission() },
                             onMakeVisible = { makeVisible() },
                         )
-                    } else if (client.state == LinkState.CONNECTED && client.screenId == Proto.SCREEN_BALLOONS) {
-                        KidsPad(client)
-                    } else if (client.state == LinkState.CONNECTED) {
-                        ControllerScreen(client)
                     } else {
-                        ConnectScreen(
-                            client = client,
-                            hasMotion = motion.hasRotation,
-                            savedIp = savedIp,
-                            savedCode = savedCode,
-                            update = UpdateUi(updates, updateTick.intValue) { updates.openInstallPermission(this@MainActivity) },
-                            onMagicRemote = { openMagicRemote() },
-                            onSave = { ip, code ->
-                                prefs.edit().putString("ip", ip).putString("code", code).apply()
-                            },
-                        )
+                        val on = client.state == LinkState.CONNECTED
+                        val room = client.partyCode
+                        when {
+                            on && client.screenId == Proto.SCREEN_BALLOONS -> {
+                                BackHandler { client.launch(null) }
+                                KidsPad(client)
+                            }
+                            on && client.screenId == Proto.SCREEN_MAZE -> {
+                                BackHandler { client.launch(null) }
+                                MazePad(client.playerSlot, client.pingMs, { client.press(it) }, { client.release(it) }) { client.launch(null) }
+                            }
+                            on && client.screenId == Proto.SCREEN_PARTY && room != null -> PartyPad(
+                                code = room,
+                                name = client.playerName.ifBlank { Build.MODEL ?: "" },
+                                onName = {
+                                    client.playerName = it
+                                    prefs.edit().putString("name", it).apply()
+                                },
+                                onHome = { first ->
+                                    if (first) client.launch(null)
+                                    else Toast.makeText(this@MainActivity, "Game pehla player band karega", Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                            else -> Home(
+                                client = client,
+                                hasMotion = motion.hasRotation,
+                                savedIp = savedIp,
+                                savedCode = savedCode,
+                                update = UpdateUi(updates, updateTick.intValue) { updates.openInstallPermission(this@MainActivity) },
+                                onMagicRemote = { openMagicRemote() },
+                                onSave = { ip, code ->
+                                    prefs.edit().putString("ip", ip).putString("code", code).apply()
+                                },
+                            )
+                        }
                     }
                   }
                 }
@@ -243,7 +251,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun ConnectScreen(
+private fun Home(
     client: CouchClient,
     hasMotion: Boolean,
     savedIp: String,
@@ -252,198 +260,63 @@ fun ConnectScreen(
     onMagicRemote: () -> Unit,
     onSave: (String, String) -> Unit,
 ) {
-    var ip by remember { mutableStateOf(savedIp) }
-    var code by remember { mutableStateOf(savedCode) }
+    var ip by rememberSaveable { mutableStateOf(savedIp) }
+    var code by rememberSaveable { mutableStateOf(savedCode) }
     val busy = client.state == LinkState.CONNECTING
 
     // Look for TVs as soon as the screen opens; fill in the address when exactly one answers.
-    LaunchedEffect(Unit) { client.discover() }
+    LaunchedEffect(Unit) { if (client.found.isEmpty()) client.discover() }
     LaunchedEffect(client.found.size) {
         if (client.found.size == 1 && client.found[0].address != ip) ip = client.found[0].address
     }
 
-    Row(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalArrangement = Arrangement.spacedBy(32.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text("CouchBox", color = INK, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Keep the phone on the same Wi-Fi as the TV, and open CouchBox on the TV to see its room code.",
-                color = QUIET,
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = { client.discover() }, enabled = !busy) { Text("Find TV") }
-            Spacer(Modifier.height(10.dp))
-            for (tv in client.found) {
-                Text(
-                    text = "${tv.name}  ·  ${tv.address}",
-                    color = INK,
-                    fontSize = 16.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (tv.address == ip) PANEL.copy(alpha = 1f) else PANEL.copy(alpha = 0.6f))
-                        .clickable { ip = tv.address }
-                        .padding(14.dp),
-                )
-                Spacer(Modifier.height(6.dp))
-            }
-            Spacer(Modifier.height(14.dp))
-            Text("Magic Remote", color = INK, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Point the phone at the TV to move a cursor anywhere on the TV, LG style. Uses Wi-Fi when it can, Bluetooth otherwise.",
-                color = QUIET,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(6.dp))
-            Button(onClick = onMagicRemote) { Text("Open Magic Remote") }
-            if (!hasMotion) {
-                Spacer(Modifier.height(10.dp))
-                Text("This phone has no orientation sensor, so tilt will not work.", color = PLAYER_COLORS[0], fontSize = 14.sp)
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            OutlinedTextField(
-                value = ip,
-                onValueChange = { ip = it.trim() },
-                label = { Text("TV address") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = code,
-                onValueChange = { v -> code = v.filter { it.isDigit() }.take(4) },
-                label = { Text("Room code") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = {
-                    onSave(ip, code)
-                    client.connect(ip, code.toIntOrNull() ?: 0)
-                },
-                enabled = !busy && ip.isNotBlank() && code.length == 4,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (busy) "Connecting..." else "Connect")
-            }
-            Spacer(Modifier.height(10.dp))
-            if (client.statusText.isNotEmpty()) {
-                Text(client.statusText, color = ACCENT, fontSize = 14.sp)
-            }
-            Spacer(Modifier.height(16.dp))
-            UpdateRow(update)
-        }
-    }
+    HomeScreen(
+        ui = HomeUi(
+            tvs = client.found,
+            searching = client.searching,
+            linked = if (client.state == LinkState.CONNECTED) {
+                LinkedTv(client.found.firstOrNull { it.address == ip }?.name ?: "TV", client.playerSlot, client.pingMs)
+            } else {
+                null
+            },
+            opening = client.opening,
+            connecting = busy,
+            message = if (client.searching) "" else client.statusText,
+            ip = ip,
+            code = code,
+            hasMotion = hasMotion,
+            update = updateLine(update),
+        ),
+        onIp = { ip = it },
+        onCode = { code = it },
+        onSearch = { client.discover() },
+        onConnect = {
+            onSave(ip, code)
+            client.connect(ip, code.toIntOrNull() ?: 0)
+        },
+        onLeave = { client.disconnect() },
+        onGame = { client.launch(it) },
+        onMagicRemote = onMagicRemote,
+    )
 }
 
 /** What the connect screen needs from the updater; [tick] changes whenever its state does. */
 class UpdateUi(val manager: UpdateManager, val tick: Int, val openPermission: () -> Unit)
 
-@Composable
-fun UpdateRow(update: UpdateUi) {
+/** The updater's state as one line and at most one button. */
+private fun updateLine(update: UpdateUi): UpdateLine {
     val m = update.manager
     val build = "Build ${m.currentBuild}"
-    when (m.phase) {
-        UpdateManager.Phase.AVAILABLE -> {
-            Button(onClick = { m.downloadAndInstall() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Update to build ${m.latestBuild}")
-            }
-            m.message?.let { Text(it, color = QUIET, fontSize = 13.sp) }
+    return when (m.phase) {
+        UpdateManager.Phase.AVAILABLE -> UpdateLine("Naya build ${m.latestBuild} taiyar hai", "Update", true) { m.downloadAndInstall() }
+        UpdateManager.Phase.NEEDS_PERMISSION -> UpdateLine("CouchBox ko update install karne do, phir wapas aao", "Allow", true, update.openPermission)
+        UpdateManager.Phase.DOWNLOADING -> UpdateLine("Update download ho raha hai, ${m.progress}%", null, true) {}
+        UpdateManager.Phase.INSTALLING -> UpdateLine("Jo screen khule us par Install dabao", null, true) {}
+        UpdateManager.Phase.ERROR -> UpdateLine(m.message ?: "Update nahi hua", "Dobara", m.latestBuild > m.currentBuild) {
+            if (m.latestBuild > m.currentBuild) m.downloadAndInstall() else m.check(force = true)
         }
-        UpdateManager.Phase.NEEDS_PERMISSION -> {
-            Text("Allow CouchBox to install updates, then come back.", color = ACCENT, fontSize = 14.sp)
-            Button(onClick = update.openPermission, modifier = Modifier.fillMaxWidth()) { Text("Open setting") }
-        }
-        UpdateManager.Phase.DOWNLOADING -> Text("$build  ·  downloading update ${m.progress}%", color = QUIET, fontSize = 14.sp)
-        UpdateManager.Phase.INSTALLING -> Text("$build  ·  confirm the install on screen", color = QUIET, fontSize = 14.sp)
-        UpdateManager.Phase.ERROR -> {
-            Text(m.message ?: "Update error", color = ACCENT, fontSize = 13.sp)
-            TextButton(onClick = {
-                if (m.latestBuild > m.currentBuild) m.downloadAndInstall() else m.check(force = true)
-            }) { Text("Try again", color = INK) }
-        }
-        UpdateManager.Phase.UP_TO_DATE -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$build  ·  up to date", color = QUIET, fontSize = 14.sp)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { m.check(force = true) }) { Text("Check again", color = INK) }
-        }
-        else -> Text("$build  ·  checking for updates...", color = QUIET, fontSize = 14.sp)
-    }
-}
-
-@Composable
-fun ControllerScreen(client: CouchClient) {
-    val color = PLAYER_COLORS[client.playerSlot.coerceIn(0, PLAYER_COLORS.size - 1)]
-    Box(modifier = Modifier.fillMaxSize().background(color.copy(alpha = 0.16f))) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Player ${client.playerSlot + 1}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(18.dp))
-            Text(
-                if (client.pingMs >= 0) "Ping ${client.pingMs} ms" else "Ping ...",
-                color = INK,
-                fontSize = 16.sp,
-            )
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { client.disconnect() }) { Text("Disconnect", color = INK) }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 64.dp, bottom = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PadButton("A", color, Proto.BTN_A, client, Modifier.size(150.dp), round = true)
-            Spacer(Modifier.weight(1f))
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                PadButton("Recenter", GREY, Proto.BTN_RECENTER, client, Modifier.size(width = 170.dp, height = 60.dp), round = false)
-                PadButton("Pause", GREY, Proto.BTN_PAUSE, client, Modifier.size(width = 170.dp, height = 60.dp), round = false)
-                Text("Tilt to play  ·  A to start a game", color = QUIET, fontSize = 13.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            PadButton("B", color, Proto.BTN_B, client, Modifier.size(150.dp), round = true)
-        }
-    }
-}
-
-@Composable
-fun PadButton(label: String, color: Color, bit: Int, client: CouchClient, modifier: Modifier, round: Boolean) {
-    var pressed by remember { mutableStateOf(false) }
-    val shape = if (round) CircleShape else RoundedCornerShape(16.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(if (pressed) color else color.copy(alpha = 0.5f))
-            .pointerInput(bit) {
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        client.press(bit)
-                        try {
-                            awaitRelease()
-                        } finally {
-                            pressed = false
-                            client.release(bit)
-                        }
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = Color.White, fontSize = if (round) 40.sp else 20.sp, fontWeight = FontWeight.Bold)
+        UpdateManager.Phase.UP_TO_DATE -> UpdateLine("$build  ·  sabse naya", "Update check", false) { m.check(force = true) }
+        else -> UpdateLine("$build  ·  update check ho raha hai", null, false) {}
     }
 }
 
@@ -461,7 +334,7 @@ fun KidsPad(client: CouchClient) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(color.copy(alpha = 0.22f))
+            .background(Look.page)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {

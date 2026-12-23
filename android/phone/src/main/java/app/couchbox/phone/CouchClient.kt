@@ -1,6 +1,8 @@
 package app.couchbox.phone
 
 import android.content.Context
+import app.couchbox.core.Game
+import app.couchbox.core.PartyCode
 import app.couchbox.core.Proto
 import android.os.Build
 import android.os.Handler
@@ -68,7 +70,21 @@ class CouchClient(context: Context, private val motion: MotionInput) {
     /** What the TV is showing (Proto.SCREEN_*), from STATE; picks the controller layout. */
     var screenId by mutableIntStateOf(Proto.SCREEN_LOBBY)
         private set
+    /** The party room's four letters while the TV shows a game from Neon Arcade's pages. */
+    var partyCode by mutableStateOf<String?>(null)
+        private set
+    /** The game just asked for, until the TV opens it (or doesn't, after a few seconds). */
+    var opening by mutableStateOf<Game?>(null)
+        private set
     val found = mutableStateListOf<FoundTv>()
+
+    /** How the TV lists this phone; the phone's model until the person has given a name. */
+    @Volatile var playerName: String = ""
+
+    @Volatile private var launchId = 0
+    @Volatile private var launchNonce = SystemClock.elapsedRealtime().toInt() and 0xFF
+    @Volatile private var launchLeft = 0
+    private var lastLaunchMs = 0L
 
     private val receiver = Thread {
         val buf = ByteArray(1500)
@@ -93,6 +109,9 @@ class CouchClient(context: Context, private val motion: MotionInput) {
     // ------------------------------------------------------------ public API (main thread)
 
     @Volatile private var discovering = false
+    /** True while looking for TVs, for the home screen. */
+    var searching by mutableStateOf(false)
+        private set
 
     /**
      * Looks for TVs two ways: a broadcast, and a DISCOVER sent to every address in the
@@ -102,8 +121,9 @@ class CouchClient(context: Context, private val motion: MotionInput) {
     fun discover() {
         if (discovering) return
         discovering = true
+        searching = true
         found.clear()
-        statusText = "Looking for TVs..."
+        statusText = "TV dhoondh rahe hain..."
         Thread {
             try {
                 val broadcast = Lan.broadcastAddresses()
@@ -120,8 +140,9 @@ class CouchClient(context: Context, private val motion: MotionInput) {
             } finally {
                 discovering = false
                 main.post {
+                    searching = false
                     statusText = if (found.isEmpty()) {
-                        "No TV found. Is CouchBox open on the TV? You can also type the TV address shown on the TV."
+                        "TV nahi mila. TV par CouchBox kholo, ya wahan likha address daalo."
                     } else {
                         ""
                     }
@@ -140,7 +161,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
 
     fun connect(address: String, code: Int) {
         state = LinkState.CONNECTING
-        statusText = "Connecting..."
+        statusText = ""
         Thread {
             try {
                 val addr = InetAddress.getByName(address.trim())
@@ -152,7 +173,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
             } catch (e: Exception) {
                 main.post {
                     state = LinkState.IDLE
-                    statusText = "That TV address doesn't look right."
+                    statusText = "TV ka address sahi nahi lag raha."
                 }
             }
         }.start()
@@ -165,6 +186,18 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         statusText = ""
         pingMs = -1
         screenId = Proto.SCREEN_LOBBY
+        partyCode = null
+        opening = null
+    }
+
+    /** Asks the TV to open [game], or to go back to its home screen when null. */
+    fun launch(game: Game?) {
+        launchId = game?.id ?: Game.HOME
+        launchNonce = (launchNonce + 1) and 0xFF
+        launchLeft = 4
+        vibrate(12, 90)
+        opening = game
+        if (game != null) main.postDelayed({ if (opening == game) opening = null }, 5_000)
     }
 
     fun press(bit: Int) {
@@ -193,7 +226,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                     tvAddress = null
                     main.post {
                         state = LinkState.IDLE
-                        statusText = "No answer from the TV. Check the address, and that the phone and TV are on the same Wi-Fi."
+                        statusText = "TV se jawab nahi aaya. Dono same Wi-Fi par hain na?"
                     }
                     return
                 }
@@ -208,13 +241,23 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                 tvAddress = null
                 main.post {
                     state = LinkState.LOST
-                    statusText = "Lost the TV. Check the Wi-Fi and connect again."
+                    statusText = "TV se connection toot gaya. Dobara jodo."
                     pingMs = -1
                     screenId = Proto.SCREEN_LOBBY
+                    partyCode = null
+                    opening = null
                 }
                 return
             }
             sendRemote(tv)
+            if (launchLeft > 0 && now - lastLaunchMs >= 80) {
+                launchLeft--
+                lastLaunchMs = now
+                val b = Proto.packet(Proto.LAUNCH, slot, seq.incrementAndGet(), Proto.LAUNCH_SIZE)
+                b.put(launchId.toByte())
+                b.put(launchNonce.toByte())
+                send(b, tv)
+            }
             if (now - lastPingMs >= 1_000) {
                 sendPing(tv)
                 lastPingMs = now
@@ -291,9 +334,9 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                 main.post {
                     state = LinkState.IDLE
                     statusText = when (reason) {
-                        1 -> "Wrong room code. Check the code on the TV."
-                        2 -> "The TV already has 4 players."
-                        else -> "The TV refused the connection."
+                        1 -> "Code galat hai. TV par dekh kar daalo."
+                        2 -> "TV par pehle se 4 phone jude hain."
+                        else -> "TV ne mana kar diya. Dobara koshish karo."
                     }
                 }
             }
@@ -313,7 +356,12 @@ class CouchClient(context: Context, private val motion: MotionInput) {
             Proto.STATE -> {
                 if (!fromTv || pkt.length < Proto.STATE_SIZE) return
                 val id = b.get(8).toInt() and 0xFF
-                main.post { screenId = id }
+                val room = if (id == Proto.SCREEN_PARTY) PartyCode.unpack(b.getInt(9)) else null
+                main.post {
+                    if (id != screenId) opening = null
+                    partyCode = room
+                    screenId = id
+                }
             }
             Proto.HAPTIC -> {
                 if (!fromTv || pkt.length < 11) return
@@ -336,5 +384,5 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         }
     }
 
-    private fun deviceName(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(16)
+    private fun deviceName(): String = playerName.ifBlank { "${Build.MANUFACTURER} ${Build.MODEL}".trim() }.take(16)
 }
