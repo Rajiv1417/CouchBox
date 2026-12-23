@@ -38,6 +38,7 @@ jobs:
       - name: Small copies in the log
         if: always()
         run: |
+          sudo apt-get install -y -q imagemagick > /dev/null
           for f in $(ls */build/shots/*.png); do
             echo "SHOT $(basename "$f" .png) $(convert "$f" -resize '1280x1500>' -quality 82 jpg:- | base64 -w0)"
           done

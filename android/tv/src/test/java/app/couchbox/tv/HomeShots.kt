@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import app.couchbox.core.Game
 import app.couchbox.core.PlayerView
+import app.couchbox.core.Proto
+import app.couchbox.core.TvServer
+import app.couchbox.updater.UpdateManager
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -11,6 +14,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 
 /** Draws the TV home screen in its main states to build/shots, to look at without a TV. */
 @RunWith(RobolectricTestRunner::class)
@@ -61,4 +67,42 @@ class HomeShots {
     )
 
     @Test fun error() = shot("tv_error", state(error = "UDP port 47800: address already in use"))
+
+    /** The real view with a pretend phone: joins over UDP, asks for a game, and the screen is drawn. */
+    private fun game(name: String, game: Game) {
+        val app = RuntimeEnvironment.getApplication()
+        val port = 47_950 + game.id
+        val server = TvServer(4827, port = port).also { it.start() }
+        val socket = DatagramSocket()
+        fun send(type: Int, size: Int, fill: (java.nio.ByteBuffer) -> Unit) {
+            val b = Proto.packet(type, 0, ++seq, size).also(fill).array()
+            socket.send(DatagramPacket(b, b.size, InetAddress.getByName("127.0.0.1"), port))
+            Thread.sleep(150)
+        }
+        try {
+            val controller = GameController(server, app.getSharedPreferences("t", 0), Sounds())
+            val view = GameView(app, server, "192.168.1.34", null, UpdateManager(app, "none.apk"), controller)
+            view.layout(0, 0, 1920, 1080)
+            send(Proto.HELLO, Proto.HELLO_SIZE) {
+                it.putInt(4827)
+                Proto.putName(it, "Rajeev", 16)
+            }
+            send(Proto.REMOTE, Proto.REMOTE_SIZE) {
+                it.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(1f)
+            }
+            send(Proto.LAUNCH, Proto.LAUNCH_SIZE) { it.put(game.id.toByte()).put(1) }
+            val bmp = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+            repeat(3) { view.draw(Canvas(bmp)) }
+            File("build/shots/$name.png").apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            socket.close()
+            server.close()
+        }
+    }
+
+    private var seq = 0
+
+    @Test fun maze() = game("tv_maze", Game.MAZE)
+
+    @Test fun gubbare() = game("tv_gubbare", Game.GUBBARE)
 }
