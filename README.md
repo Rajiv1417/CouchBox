@@ -48,16 +48,16 @@ Pictures, logo and heading font are shared from `android/art`. `Screenshots of t
 without a device (runs on `design/**` branches or by hand).
 
 **Milestone 2 passes when** two family members finish level 1 without help, Recenter works mid-level,
-and the TV holds a steady 60 fps (shown in the debug line, toggled with **B**).
+and the TV holds a steady 60 fps (shown in the debug line).
 
 ## Updates
 
 Every push to `main` that passes CI publishes a GitHub Release named `build-<number>` with
 `couchbox-phone.apk` and `couchbox-tv.apk`. Both apps check it on start and every 30 minutes, and either can be asked to check right away:
 
-- **Phone:** an **Update to build N** button appears on the connect screen.
-- **TV:** a big button under the Marble Maze card says **Check for updates**, or **Install update: build N**
-  when one is ready (the remote's focus jumps to it). Arrow keys move between the game card and the button; OK selects.
+- **Phone:** a yellow card with an **Update** button appears on the home screen.
+- **TV:** the first button under the games says **Update check**, or **Update karo** in yellow when a build is ready
+  (the remote's focus jumps to it).
 
 The first time, Android asks you to allow CouchBox to install apps; switch it on and come back.
 The download goes to the app's cache and is deleted once installed, so nothing piles up.
@@ -87,7 +87,7 @@ signed with one fixed key, so from here on each new APK installs over the old on
 2. Open **CouchBox** on the phone. It looks for the TV by itself and fills in the address; type the room code once and tap **Connect**. Next time both are remembered.
 3. Hold the phone in landscape like a steering wheel and press **Recenter**.
 4. Tilt: right edge down moves the dot right, top edge away moves it up. The small faint dot is the raw tilt; the big dot is smoothed.
-5. **A** pulses your dot and buzzes the phone. **B** (or OK on the TV remote) hides or shows the debug panel. **Pause** freezes your dot. Hitting a screen edge buzzes the phone.
+5. **A** pulses your dot and buzzes the phone. The debug panel is off by default; BTN_B in a REMOTE packet toggles it (`tools/fake_phone.py`), the phone app has no button for it. **Pause** freezes your dot. Hitting a screen edge buzzes the phone.
 
 If the TV app ever crashes, the next time it opens it shows the error in a red box. Send a photo of it.
 
