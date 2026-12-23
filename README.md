@@ -37,7 +37,12 @@ native Kotlin. The Godot version is in the git history.
      Add accessory list, so pair from the phone's Bluetooth settings while the TV is on Settings > Remotes &
      Accessories > Add accessory, then tap the TV in Magic Remote. Some TVs (and some phones) block this.
 
-In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare and the update button; OK or A starts.
+5. **Party Games**: opens [Neon Arcade](https://github.com/Rajiv1417/Neon-Arcade)'s TV mode full screen (`PartyActivity.kt`, a WebView
+   on `https://rajiv1417.github.io/Neon-Arcade/?tv=1`). The TV shows a room code and QR; up to 8 phones scan it and join from the
+   browser or the Neon Arcade app. The board is on the TV, each player's cards stay on their phone. The first phone, or the TV
+   remote, picks the game. Needs internet; new games arrive with the website, without a CouchBox update.
+
+In the lobby the TV remote's arrow keys choose between Marble Maze, Gubbare, Party Games and the update button; OK or A starts.
 
 **Milestone 2 passes when** two family members finish level 1 without help, Recenter works mid-level,
 and the TV holds a steady 60 fps (shown in the debug line, toggled with **B**).

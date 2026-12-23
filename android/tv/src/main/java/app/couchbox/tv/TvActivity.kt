@@ -52,11 +52,16 @@ class TvActivity : Activity() {
         sounds = Sounds()
         controller = GameController(s, getSharedPreferences("couchbox", Context.MODE_PRIVATE), sounds)
 
+        controller.onParty = ::openParty
+
         setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates, controller))
     }
 
+    private fun openParty() = startActivity(Intent(this, PartyActivity::class.java))
+
     override fun onResume() {
         super.onResume()
+        server?.drainPresses()   // buttons tapped on a phone while Party Games was open don't count here
         // Back from the "install unknown apps" screen: carry on with the update if it is now allowed.
         if (updates.phase == UpdateManager.Phase.NEEDS_PERMISSION && updates.canInstall()) {
             updates.downloadAndInstall()
@@ -82,7 +87,9 @@ class TvActivity : Activity() {
         val inLobby = controller.screen == GameController.Screen.LOBBY
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (inLobby && controller.lobbyFocus == GameController.Focus.UPDATE) {
+                if (inLobby && controller.lobbyFocus == GameController.Focus.PARTY) {
+                    openParty()
+                } else if (inLobby && controller.lobbyFocus == GameController.Focus.UPDATE) {
                     updateAction()
                 } else if (inLobby && controller.lobbyFocus == GameController.Focus.PAIR) {
                     makeVisible()

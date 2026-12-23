@@ -64,6 +64,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Party Games: Neon Arcade's TV mode in a full-screen WebView. -->
+        <activity
+            android:name=".PartyActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
         <!-- Wi-Fi Magic Remote: switched on once in the TV's accessibility settings. -->
         <service
             android:name=".CursorService"

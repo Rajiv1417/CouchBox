@@ -25,7 +25,7 @@ class GameController(
     enum class Screen { LOBBY, MAZE, BALLOONS }
 
     /** Which lobby item the TV remote's OK acts on; the arrow keys move between them. */
-    enum class Focus { MAZE, BALLOONS, UPDATE, WIFI, KEYS, PAIR }
+    enum class Focus { MAZE, BALLOONS, PARTY, UPDATE, WIFI, KEYS, PAIR }
 
     data class LevelResult(val seconds: Float, val best: Float, val newBest: Boolean)
 
@@ -49,6 +49,9 @@ class GameController(
         val all = Focus.values()
         lobbyFocus = all[(lobbyFocus.ordinal + step + all.size) % all.size]
     }
+
+    /** Opens Party Games (Neon Arcade's TV mode); set by the activity. */
+    var onParty: () -> Unit = {}
 
     /** Line under the "Make TV visible" button; set by the activity. */
     @Volatile var pairStatus: String? = null
@@ -96,7 +99,9 @@ class GameController(
         val presses = server.drainPresses()
         shake = max(0f, shake - dt * 3f)
         when (screen) {
-            Screen.LOBBY -> presses.firstOrNull { it.bit == Proto.BTN_A }?.let { startGame(lastGameFocus, it.slot) }
+            Screen.LOBBY -> presses.firstOrNull { it.bit == Proto.BTN_A }?.let {
+                if (lobbyFocus == Focus.PARTY) onParty() else startGame(lastGameFocus, it.slot)
+            }
             Screen.MAZE -> updateMaze(dt, players, presses.filter { it.bit == Proto.BTN_A }.map { it.slot })
             Screen.BALLOONS -> updateBalloons(dt, players, presses.filter { it.bit == Proto.BTN_A }.map { it.slot })
         }

@@ -195,6 +195,7 @@ class GameView(
 
         drawMazeCard(canvas, players)
         drawBalloonCard(canvas, players)
+        drawPartyCard(canvas)
         drawUpdateButton(canvas)
         drawPairButton(canvas)
         if (server.debugVisible) drawDebug(canvas, players)
@@ -245,6 +246,36 @@ class GameView(
         drawBalloonShape(canvas, left + 102f, top + 56f, 22f, balloonColors[2], 0f)
         drawBalloonShape(canvas, left + 84f, top + 98f, 20f, balloonColors[1], 0f)
         cardText(canvas, left, top, "Gubbare", "For little ones  ·  fly the bird, pop balloons", GameController.Focus.BALLOONS, players, needsPhone = false)
+    }
+
+    /** Party Games sits under the join info on the left; it needs no CouchBox phone. */
+    private fun drawPartyCard(canvas: Canvas) {
+        val left = 60f
+        val top = 404f
+        val right = 600f
+        val bottom = 564f
+        fill.color = Color.parseColor("#232733")
+        fill.alpha = 235
+        canvas.drawRoundRect(left, top, right, bottom, 22f, 22f, fill)
+        fill.alpha = 255
+        // A small Ludo board.
+        val bx = left + 22f
+        val by = top + 22f
+        fill.color = Color.parseColor("#FFFAF0")
+        canvas.drawRoundRect(bx, by, bx + 116f, by + 116f, 16f, 16f, fill)
+        for (i in 0..3) {
+            val x = bx + 10f + (i % 2) * 54f
+            val y = by + 10f + (i / 2) * 54f
+            fill.color = colors[i]
+            canvas.drawRoundRect(x, y, x + 42f, y + 42f, 9f, 9f, fill)
+            fill.color = Color.WHITE
+            canvas.drawCircle(x + 21f, y + 21f, 10f, fill)
+        }
+        label(canvas, "Party Games", left + 160f, top + 58f, 38f, ink, b = true)
+        label(canvas, "Ludo, Carrom, Teen Patti, Chess...", left + 160f, top + 96f, 22f, quiet)
+        val focused = controller.lobbyFocus == GameController.Focus.PARTY
+        label(canvas, if (focused) "Press OK, then phones scan the QR" else "Up to 8 phones join by QR", left + 160f, top + 136f, 22f, if (focused) accent else quiet, b = focused)
+        if (focused) focusRing(canvas, left, top, right, bottom, 22f)
     }
 
     private fun focusRing(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
