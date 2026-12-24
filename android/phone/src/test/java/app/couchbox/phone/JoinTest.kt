@@ -1,5 +1,6 @@
 package app.couchbox.phone
 
+import android.app.Activity
 import app.couchbox.core.Proto
 import app.couchbox.core.TvServer
 import org.junit.Assert.assertEquals
@@ -7,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
@@ -23,7 +24,7 @@ class JoinTest {
     }
 
     @Test fun joinsQuietlyAndNoticesGames() {
-        val app = RuntimeEnvironment.getApplication()
+        val app = Robolectric.buildActivity(Activity::class.java).setup().get()
         val client = CouchClient(app, MotionInput(app))
         val server = TvServer(4827, port = Proto.PORT)
         try {
