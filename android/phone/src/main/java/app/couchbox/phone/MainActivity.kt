@@ -22,7 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -397,10 +397,9 @@ fun KidsPad(slot: Int, onPress: (Int) -> Unit, onRelease: (Int) -> Unit, onHome:
         ) {
             Text("\uD83C\uDF88", fontSize = 120.sp)
         }
-        Row(
+        Column(
             Modifier.align(Alignment.TopStart).padding(horizontal = 24.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!asking) {
                 PadPill("Home", Color.White, Look.navy) { asking = true }
