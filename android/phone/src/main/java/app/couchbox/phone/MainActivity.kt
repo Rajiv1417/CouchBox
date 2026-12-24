@@ -19,6 +19,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -43,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import app.couchbox.core.Proto
 import app.couchbox.phone.magic.AirPointer
@@ -65,6 +70,8 @@ class MainActivity : ComponentActivity() {
 
     // Magic Remote (Wi-Fi or Bluetooth air mouse), created when first opened.
     private val magicOpen = mutableStateOf(false)
+    /** The remote gave way to a game and returns when that ends. */
+    private val backToMagic = mutableStateOf(false)
     private var bluetoothRemote: BluetoothRemote? = null
     private var magicHub: MagicHub? = null
     private var airPointer: AirPointer? = null
@@ -129,14 +136,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(client.gamesOpened) {
-                    if (client.gamesOpened > 0) magicOpen.value = false
+                    if (client.gamesOpened > 0 && magicOpen.value) {
+                        magicOpen.value = false
+                        backToMagic.value = true
+                    }
+                }
+                // The game the remote opened is over: the phone is the remote again.
+                LaunchedEffect(client.screenId, client.state) {
+                    if (backToMagic.value && (client.state != LinkState.CONNECTED || client.screenId == Proto.SCREEN_LOBBY)) {
+                        backToMagic.value = false
+                        openMagicRemote()
+                    }
                 }
                 val remoteLinked = magicOpen.value && hub != null && hub.mode != MagicHub.Mode.NONE
                 // Portrait everywhere except while playing a game that wants the phone sideways
-                // (Marble Maze). Gubbare is played upright.
+                // (Marble Maze, Gubbare).
                 val wantOrientation = when {
                     magicOpen.value -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    client.state == LinkState.CONNECTED && client.screenId == Proto.SCREEN_MAZE ->
+                    client.state == LinkState.CONNECTED && (client.screenId == Proto.SCREEN_MAZE || client.screenId == Proto.SCREEN_BALLOONS) ->
                         ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 }
@@ -173,7 +190,7 @@ class MainActivity : ComponentActivity() {
                         when {
                             on && client.screenId == Proto.SCREEN_BALLOONS -> {
                                 BackHandler { client.launch(null) }
-                                KidsPad(client)
+                                KidsPad(client.playerSlot, { client.press(it) }, { client.release(it) }) { client.launch(null) }
                             }
                             on && client.screenId == Proto.SCREEN_MAZE -> {
                                 BackHandler { client.launch(null) }
@@ -336,15 +353,20 @@ private fun updateLine(update: UpdateUi): UpdateLine {
 
 /**
  * Gubbare's controller for small children: the whole screen is one button (A) with a
- * big balloon on it, so there are no small buttons to press by mistake. The screen
- * orientation is locked while it shows, so turning the phone over cannot flip the tilt.
+ * big balloon on it. Home sits in the corner and asks first, so a small hand can't end
+ * the game by mistake; the phone's own back gesture leaves at once.
  */
 @Composable
-fun KidsPad(client: CouchClient) {
-    val color = PLAYER_COLORS[client.playerSlot.coerceIn(0, PLAYER_COLORS.size - 1)]
-    val context = LocalContext.current
-
+fun KidsPad(slot: Int, onPress: (Int) -> Unit, onRelease: (Int) -> Unit, onHome: () -> Unit) {
+    val color = PLAYER_COLORS[slot.coerceIn(0, PLAYER_COLORS.size - 1)]
     var pressed by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(asking) {
+        if (asking) {
+            delay(5_000)
+            asking = false
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -353,12 +375,12 @@ fun KidsPad(client: CouchClient) {
                 detectTapGestures(
                     onPress = {
                         pressed = true
-                        client.press(Proto.BTN_A)
+                        onPress(Proto.BTN_A)
                         try {
                             awaitRelease()
                         } finally {
                             pressed = false
-                            client.release(Proto.BTN_A)
+                            onRelease(Proto.BTN_A)
                         }
                     },
                 )
@@ -375,5 +397,24 @@ fun KidsPad(client: CouchClient) {
         ) {
             Text("\uD83C\uDF88", fontSize = 120.sp)
         }
+        Row(
+            Modifier.align(Alignment.TopStart).padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!asking) {
+                PadPill("Home", Color.White, Look.navy) { asking = true }
+            } else {
+                PadPill("Game band karo", Look.navy, Color.White) { onHome() }
+                PadPill("Khelte raho", Color.White, Look.navy) { asking = false }
+            }
+        }
     }
+}
+
+@Composable
+private fun PadPill(text: String, back: Color, ink: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(CircleShape).background(back).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+    ) { Heading(text, 17.sp, ink) }
 }

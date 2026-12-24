@@ -216,6 +216,9 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         opening = null
     }
 
+    /** When this phone last asked to go home; games still named in STATE just after are old news. */
+    @Volatile private var leftAt = 0L
+
     /** Asks the TV to open [game], or to go back to its home screen when null. */
     fun launch(game: Game?) {
         launchId = game?.id ?: Game.HOME
@@ -223,6 +226,14 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         launchLeft = 4
         vibrate(12, 90)
         opening = game
+        if (game == null) {
+            // Leave at once, whatever happens to the packets; the TV's next STATE has the last word.
+            leftAt = SystemClock.elapsedRealtime()
+            screenId = Proto.SCREEN_LOBBY
+            partyCode = null
+        } else {
+            leftAt = 0L
+        }
         if (game != null) main.postDelayed({ if (opening == game) opening = null }, 5_000)
     }
 
@@ -387,6 +398,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                 val room = if (id == Proto.SCREEN_PARTY) PartyCode.unpack(b.getInt(9)) else null
                 val opened = lastScreen == Proto.SCREEN_LOBBY && id != Proto.SCREEN_LOBBY
                 lastScreen = id
+                if (id != Proto.SCREEN_LOBBY && !opened && SystemClock.elapsedRealtime() - leftAt < 2_000) return
                 main.post {
                     if (id != screenId) opening = null
                     partyCode = room

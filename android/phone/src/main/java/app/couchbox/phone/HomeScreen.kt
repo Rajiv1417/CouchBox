@@ -93,7 +93,7 @@ fun rememberHeading(): FontFamily {
 }
 
 @Composable
-private fun Heading(text: String, size: TextUnit, color: Color = Look.navy, modifier: Modifier = Modifier, align: TextAlign? = null, lines: Int = 1) {
+internal fun Heading(text: String, size: TextUnit, color: Color = Look.navy, modifier: Modifier = Modifier, align: TextAlign? = null, lines: Int = 1) {
     Text(
         text, modifier = modifier, color = color, fontSize = size, lineHeight = size * 1.15f, fontFamily = rememberHeading(),
         fontWeight = FontWeight.Bold, textAlign = align, maxLines = lines, overflow = TextOverflow.Ellipsis,

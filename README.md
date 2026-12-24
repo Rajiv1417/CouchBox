@@ -25,7 +25,7 @@ native Kotlin. The Godot version is in the git history.
 
 3. **Gubbare** (for little ones): balloons float up a sunny sky; each phone flies a bird, touching a balloon pops it,
    and any tap on the phone pops the nearest one. No timer, no way to lose, "Shabash!" every 10 balloons.
-   While it runs the phone shows one giant balloon button instead of the normal controls.
+   While it runs the phone shows one giant balloon button (sideways), with Home in the corner.
 
 4. **Magic Remote**: the phone becomes an LG Magic Remote style air mouse + remote for the whole TV, not just
    CouchBox. Point the phone's top edge at the TV and move it; tap the pad to click, swipe to scroll; Back, Home,

@@ -209,11 +209,14 @@ class GameController(
 
     private var recalibrateIn = 0f
 
+    private fun relevel(dt: Float) {
+        if (recalibrateIn <= 0f) return
+        recalibrateIn -= dt
+        if (recalibrateIn <= 0f) server.recalibrateAll()
+    }
+
     private fun updateMaze(dt: Float, players: List<PlayerView>, aPressedBy: List<Int>) {
-        if (recalibrateIn > 0f) {
-            recalibrateIn -= dt
-            if (recalibrateIn <= 0f) server.recalibrateAll()
-        }
+        relevel(dt)
         val g = maze ?: return
         var me = players.firstOrNull { it.slot == controllerSlot }
         if (me == null && players.isNotEmpty()) {
@@ -264,9 +267,11 @@ class GameController(
         screen = Screen.BALLOONS
         server.recalibrateAll()
         server.setScreen(Proto.SCREEN_BALLOONS, 0)
+        recalibrateIn = 1.0f   // the phone turns sideways here too
     }
 
     private fun updateBalloons(dt: Float, players: List<PlayerView>, aPressedBy: List<Int>) {
+        relevel(dt)
         val g = balloons ?: return
 
         // Birds follow each phone's tilt, a bit more sensitive than the maze and softly smoothed.

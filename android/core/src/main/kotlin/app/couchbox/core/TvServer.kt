@@ -9,6 +9,8 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
@@ -108,6 +110,7 @@ class TvServer(
     private val launches = ArrayList<LaunchRequest>()
     private val seq = AtomicInteger(0)
     private var socket: DatagramSocket? = null
+    private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "couchbox-tv-tx").apply { isDaemon = true } }
     @Volatile private var running = false
     private var secondTimer = 0f
 
@@ -145,6 +148,7 @@ class TvServer(
 
     override fun close() {
         running = false
+        sender.shutdownNow()
         socket?.close()
     }
 
@@ -410,13 +414,23 @@ class TvServer(
 
     // ------------------------------------------------------------ sending
 
+    /**
+     * Always sends from its own thread: [update] and [setScreen] run on Android's main thread, where
+     * a network send throws, so STATE and PING never left the TV and phones missed games opening and closing.
+     */
     private fun send(b: ByteBuffer, addr: InetAddress, port: Int) {
         val s = socket ?: return
+        val bytes = b.array()
         try {
-            val bytes = b.array()
-            s.send(DatagramPacket(bytes, bytes.size, addr, port))
-        } catch (e: Exception) {
-            // A failed send is replaced by the next one.
+            sender.execute {
+                try {
+                    s.send(DatagramPacket(bytes, bytes.size, addr, port))
+                } catch (e: Exception) {
+                    // A failed send is replaced by the next one.
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            // Closed.
         }
     }
 
