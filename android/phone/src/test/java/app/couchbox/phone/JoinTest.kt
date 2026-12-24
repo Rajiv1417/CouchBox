@@ -11,6 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 
 /** Behind Magic Remote the phone joins quietly, and a game opened on the TV is noticed once. */
 @RunWith(RobolectricTestRunner::class)
@@ -20,7 +21,7 @@ class JoinTest {
         server.update(0.02f)
         server.snapshot()
         Thread.sleep(20)
-        ShadowLooper.idleMainLooper()
+        ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS)   // also moves Android's clock on
     }
 
     @Test fun joinsQuietlyAndNoticesGames() {
