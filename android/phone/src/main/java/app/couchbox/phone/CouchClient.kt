@@ -159,9 +159,35 @@ class CouchClient(context: Context, private val motion: MotionInput) {
         }
     }
 
-    fun connect(address: String, code: Int) {
-        state = LinkState.CONNECTING
-        statusText = ""
+    /** Counts games the TV opened from its home screen while this phone was linked. */
+    var gamesOpened by mutableIntStateOf(0)
+        private set
+    /** The last screen the TV told us about on this link; null before the first STATE. */
+    @Volatile private var lastScreen: Int? = null
+    /** Joining behind Magic Remote: no messages when the TV app isn't open. */
+    @Volatile private var quiet = false
+    /** The code the TV said no to (wrong, or full), so [join] doesn't keep asking with it. */
+    @Volatile private var refusedCode: Int? = null
+
+    /** Magic Remote was opened again: worth one more try. */
+    fun forgetRefusal() {
+        refusedCode = null
+    }
+    /** Linked, or trying to be. */
+    val busy: Boolean get() = tvAddress != null || state == LinkState.CONNECTING
+
+    /** Joins the TV's games without showing anything, for while Magic Remote is open. */
+    fun join(address: String, code: Int) {
+        if (busy || refusedCode == code) return
+        connect(address, code, quietly = true)
+    }
+
+    fun connect(address: String, code: Int, quietly: Boolean = false) {
+        quiet = quietly
+        if (!quietly) {
+            state = LinkState.CONNECTING
+            statusText = ""
+        }
         Thread {
             try {
                 val addr = InetAddress.getByName(address.trim())
@@ -224,7 +250,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
             if (!connected) {
                 if (now > helloDeadline) {
                     tvAddress = null
-                    main.post {
+                    if (!quiet) main.post {
                         state = LinkState.IDLE
                         statusText = "TV se jawab nahi aaya. Dono same Wi-Fi par hain na?"
                     }
@@ -317,6 +343,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
             Proto.WELCOME -> {
                 if (!fromTv || pkt.length < 10) return
                 slot = b.get(8).toInt() and 0xFF
+                if (!connected) lastScreen = null
                 connected = true
                 lastPingMs = 0L
                 val s = slot
@@ -331,6 +358,7 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                 val reason = if (pkt.length >= 9) b.get(8).toInt() else 0
                 tvAddress = null
                 connected = false
+                refusedCode = roomCode
                 main.post {
                     state = LinkState.IDLE
                     statusText = when (reason) {
@@ -357,10 +385,13 @@ class CouchClient(context: Context, private val motion: MotionInput) {
                 if (!fromTv || pkt.length < Proto.STATE_SIZE) return
                 val id = b.get(8).toInt() and 0xFF
                 val room = if (id == Proto.SCREEN_PARTY) PartyCode.unpack(b.getInt(9)) else null
+                val opened = lastScreen == Proto.SCREEN_LOBBY && id != Proto.SCREEN_LOBBY
+                lastScreen = id
                 main.post {
                     if (id != screenId) opening = null
                     partyCode = room
                     screenId = id
+                    if (opened) gamesOpened++
                 }
             }
             Proto.HAPTIC -> {

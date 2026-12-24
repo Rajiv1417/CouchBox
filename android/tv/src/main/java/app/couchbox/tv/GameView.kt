@@ -11,6 +11,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.view.MotionEvent
 import android.view.View
 import app.couchbox.core.Game
 import app.couchbox.core.PlayerView
@@ -22,6 +23,7 @@ import app.couchbox.updater.UpdateManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -92,6 +94,39 @@ class GameView(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
+    }
+
+    /** What OK does right now; set by the activity. */
+    var onOk: () -> Unit = {}
+    private var downX = 0f
+    private var downY = 0f
+
+    /** The Magic Remote's arrow clicks as a touch: on a poster or button it does what OK does there. */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            downX = e.x
+            downY = e.y
+        }
+        if (e.actionMasked != MotionEvent.ACTION_UP) return true
+        if (abs(e.x - downX) + abs(e.y - downY) > height * 0.05f) return true   // a swipe
+        if (controller.screen != GameController.Screen.LOBBY) {
+            onOk()
+            return true
+        }
+        val scale = min(width / 1920f, height / 1080f)
+        when (val t = home.hit((e.x - (width - 1920f * scale) / 2f) / scale, (e.y - (height - 1080f * scale) / 2f) / scale)) {
+            is Game -> {
+                val open = home.inView(t)
+                controller.focusOn(t)
+                if (open) onOk()
+            }
+            is GameController.Setting -> {
+                controller.focusOn(t)
+                onOk()
+            }
+        }
+        return true
     }
 
     override fun onDraw(canvas: Canvas) {

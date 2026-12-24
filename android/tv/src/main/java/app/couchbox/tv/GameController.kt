@@ -67,6 +67,17 @@ class GameController(
         }
     }
 
+    /** Puts the focus on [game], as when the Magic Remote's arrow clicks its poster. */
+    fun focusOn(game: Game) {
+        row = ROWS.indexOfFirst { game in it }
+        gameCol = ROWS[row].indexOf(game)
+    }
+
+    fun focusOn(setting: Setting) {
+        row = ROWS.size
+        settingCol = setting.ordinal
+    }
+
     /** Opens a game that runs from Neon Arcade's pages; set by the activity. */
     var onWebGame: (Game) -> Unit = {}
 

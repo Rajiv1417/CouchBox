@@ -59,6 +59,9 @@ class WifiRemote(context: Context) : RemoteLink {
     @Volatile private var lastHelloMs = 0L
     @Volatile private var lastSweepMs = 0L
 
+    /** The address of the TV that answered last, on Wi-Fi remote or on the games' connection. */
+    val address: String get() = (prefs.getString("air_ip", null)?.takeIf { connected } ?: prefs.getString("ip", null) ?: prefs.getString("air_ip", null)).orEmpty()
+
     /** The room code saved on the connect screen (the same one the TV app shows). */
     val code: String get() = prefs.getString("code", "")?.trim().orEmpty()
 

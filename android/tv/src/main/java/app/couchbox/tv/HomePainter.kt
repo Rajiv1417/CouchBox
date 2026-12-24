@@ -133,6 +133,32 @@ class HomePainter(context: Context) {
         settings(canvas, s)
     }
 
+    /** What a click at (x, y) on the 1920x1080 canvas lands on: a [Game], a [GameController.Setting] or null. */
+    fun hit(x: Float, y: Float): Any? {
+        for (row in GameController.ROWS.indices) {
+            val top = 164f + row * (PICTURE_H + 60f + GAP)
+            if (y < top || y > top + PICTURE_H + 60f) continue
+            for ((i, g) in GameController.ROWS[row].withIndex()) {
+                val left = LEFT + i * STEP - scroll
+                if (x in left..left + POSTER_W) return g
+            }
+        }
+        if (y in 926f..1004f) {
+            val w = (RIGHT - LEFT - 3 * 20f) / 4f
+            for (f in GameController.Setting.values()) {
+                val left = LEFT + f.ordinal * (w + 20f)
+                if (x in left..left + w) return f
+            }
+        }
+        return null
+    }
+
+    /** False for a poster cut off by the screen's edge: a click there brings it into view first. */
+    fun inView(g: Game): Boolean {
+        val left = LEFT + GameController.ROWS.maxOf { it.indexOf(g) } * STEP - scroll
+        return left >= 0f && left + POSTER_W <= 1920f
+    }
+
     // ---------------------------------------------------------------- games
 
     private fun poster(canvas: Canvas, g: Game, glow: Float) {

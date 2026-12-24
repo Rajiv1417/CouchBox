@@ -105,4 +105,42 @@ class HomeShots {
     @Test fun maze() = game("tv_maze", Game.MAZE)
 
     @Test fun gubbare() = game("tv_gubbare", Game.GUBBARE)
+
+    /** The Magic Remote's arrow clicks as a touch: posters open, cut-off ones scroll in first. */
+    @Test fun arrowClicks() {
+        val app = RuntimeEnvironment.getApplication()
+        val server = TvServer(4827, port = 47_990)
+        try {
+            val controller = GameController(server, app.getSharedPreferences("t", 0), Sounds())
+            val opened = mutableListOf<Game>()
+            controller.onWebGame = { opened.add(it) }
+            val view = GameView(app, server, "192.168.1.34", null, UpdateManager(app, "none.apk"), controller)
+            var settingClicks = 0
+            view.onOk = { if (controller.focusSetting != null) settingClicks++ else controller.onOk(emptyList()) }
+            view.layout(0, 0, 960, 540)
+            val canvas = Canvas(Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888))
+            fun click(x: Float, y: Float) {
+                for (a in intArrayOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val e = android.view.MotionEvent.obtain(0L, 0L, a, x / 2f, y / 2f, 0)
+                    view.onTouchEvent(e)
+                    e.recycle()
+                }
+            }
+            click(600f, 280f)
+            org.junit.Assert.assertEquals(listOf(Game.LUDO), opened)
+            click(1880f, 280f)
+            org.junit.Assert.assertEquals(listOf(Game.LUDO), opened)
+            org.junit.Assert.assertEquals(GameController.ROWS[0][5], controller.focusGame)
+            repeat(80) { view.draw(canvas); Thread.sleep(10) }
+            click(1700f, 280f)
+            org.junit.Assert.assertEquals(listOf(Game.LUDO, GameController.ROWS[0][6]), opened)
+            click(200f, 965f)
+            org.junit.Assert.assertEquals(GameController.Setting.UPDATE, controller.focusSetting)
+            org.junit.Assert.assertEquals(1, settingClicks)
+            click(500f, 60f)
+            org.junit.Assert.assertEquals(2, opened.size)
+        } finally {
+            server.close()
+        }
+    }
 }

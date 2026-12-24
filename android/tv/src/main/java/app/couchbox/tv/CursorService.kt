@@ -344,7 +344,15 @@ class CursorService : AccessibilityService(), AirSink {
     }
 
     /** A real key press through CouchBox keyboard, if it is the TV's current keyboard. */
-    private fun press(code: Int): Boolean = KeyService.instance?.key(code) ?: false
+    private fun press(code: Int): Boolean {
+        // CouchBox's own screens take the key directly, so arrows work there without the keyboard.
+        TvLink.front?.let { app ->
+            app.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            app.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            return true
+        }
+        return KeyService.instance?.key(code) ?: false
+    }
 
     override fun text(text: String) {
         main.post { KeyService.instance?.text(text) }

@@ -57,7 +57,7 @@ class TvActivity : Activity() {
         controller.onWebGame = ::openWebGame
         TvLink.server = s
 
-        setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates, controller))
+        setContentView(GameView(this, s, Net.localIPv4(), lastCrash, updates, controller).also { it.onOk = ::pressOk })
     }
 
     private fun openWebGame(game: Game) {
@@ -70,6 +70,7 @@ class TvActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        TvLink.front = this
         server?.let {
             // Back from a party game: phones return to their home screen, and old taps don't count.
             it.drainPresses()
@@ -97,18 +98,29 @@ class TvActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (TvLink.front === this) TvLink.front = null
+    }
+
+    /** OK on the TV remote, or a click of the Magic Remote's arrow. */
+    private fun pressOk() {
+        val s = server ?: return
+        when (if (controller.screen == GameController.Screen.LOBBY) controller.focusSetting else null) {
+            GameController.Setting.UPDATE -> updateAction()
+            GameController.Setting.PAIR -> makeVisible()
+            GameController.Setting.WIFI -> openWifiRemoteSettings()
+            GameController.Setting.KEYS -> setUpKeyboard()
+            null -> controller.onOk(s.snapshot())
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val s = server ?: return super.onKeyDown(keyCode, event)
+        if (server == null) return super.onKeyDown(keyCode, event)
         val inLobby = controller.screen == GameController.Screen.LOBBY
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                when (if (inLobby) controller.focusSetting else null) {
-                    GameController.Setting.UPDATE -> updateAction()
-                    GameController.Setting.PAIR -> makeVisible()
-                    GameController.Setting.WIFI -> openWifiRemoteSettings()
-                    GameController.Setting.KEYS -> setUpKeyboard()
-                    null -> controller.onOk(s.snapshot())
-                }
+                pressOk()
                 return true
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (inLobby) {
@@ -265,6 +277,9 @@ class TvActivity : Activity() {
 /** The phones' connection, shared with [PartyActivity] while it is on top. */
 object TvLink {
     @Volatile var server: TvServer? = null
+
+    /** CouchBox's own screen when it is in front, for the Wi-Fi remote's keys. Main thread only. */
+    var front: Activity? = null
 }
 
 /** Saves an uncaught crash to a file, so the next launch can show it on screen. */

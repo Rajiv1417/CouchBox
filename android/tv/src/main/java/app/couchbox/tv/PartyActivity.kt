@@ -195,6 +195,7 @@ class PartyActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        TvLink.front = this
         web?.onResume()
         TvLink.server?.setScreen(Proto.SCREEN_PARTY, PartyCode.pack(roomCode))
         lastTick = System.nanoTime()
@@ -204,6 +205,7 @@ class PartyActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (TvLink.front === this) TvLink.front = null
         clock.removeCallbacks(tick)
     }
 

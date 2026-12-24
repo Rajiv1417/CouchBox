@@ -44,6 +44,8 @@ native Kotlin. The Godot version is in the git history.
 
 Both apps show the same games in the same order (`core/.../Games.kt`). Open one with the TV remote's arrows and OK, or by tapping
 it on a connected phone (LAUNCH packet). **Back** or **Home** returns to the home screen.
+While **Magic Remote** is open the phone joins the TV's games in the background, so opening a game on the TV turns the remote
+into that game's controller. The remote's arrow and D-pad work on CouchBox's own screens without the CouchBox keyboard.
 Pictures, logo and heading font are shared from `android/art`. `Screenshots of the home screens` in Actions draws the screens
 without a device (runs on `design/**` branches or by hand).
 

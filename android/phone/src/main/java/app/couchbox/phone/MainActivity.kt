@@ -53,6 +53,7 @@ import app.couchbox.phone.magic.MagicRemoteScreen
 import app.couchbox.phone.magic.RemoteKey
 import app.couchbox.phone.magic.WifiRemote
 import app.couchbox.updater.UpdateManager
+import kotlinx.coroutines.delay
 
 private val PLAYER_COLORS = Look.players
 
@@ -117,6 +118,19 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = lightColorScheme(primary = Look.navy, surface = Look.top, background = Look.top, onSurface = Look.navy)) {
                 val hub = magicHub
                 val pointer = airPointer
+                // Behind Magic Remote the phone also joins CouchBox's games, so opening one on the TV
+                // turns the remote into that game's controller by itself.
+                LaunchedEffect(magicOpen.value) {
+                    client.forgetRefusal()
+                    while (magicOpen.value && hub != null) {
+                        val code = hub.wifi.code.toIntOrNull()
+                        if (code != null && hub.wifi.address.isNotBlank()) client.join(hub.wifi.address, code)
+                        delay(500)
+                    }
+                }
+                LaunchedEffect(client.gamesOpened) {
+                    if (client.gamesOpened > 0) magicOpen.value = false
+                }
                 val remoteLinked = magicOpen.value && hub != null && hub.mode != MagicHub.Mode.NONE
                 // Portrait everywhere except while playing a game that wants the phone sideways
                 // (Marble Maze). Gubbare is played upright.
