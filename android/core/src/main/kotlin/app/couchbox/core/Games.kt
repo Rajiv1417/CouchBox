@@ -18,6 +18,8 @@ enum class Game(val id: Int, val title: String, val tag: String, val players: St
     WORD(11, "Word Guess", "Chhupa shabd pehchano", "1-6", "word"),
     TIC_TAC_TOE(12, "Tic-Tac-Toe", "Teen ek line mein", "2", "ttt"),
     DOTS(13, "Dots & Boxes", "Dibbe banao", "2-4", "dots"),
+    BOWLING(14, "3D Bowling", "Swipe karke strike maro", "1-8", "bowling"),
+    CYBER_DRIFT(15, "3D Cyber Drift", "Neon highway drift racing", "1", "cyberdrift"),
     ;
 
     companion object {

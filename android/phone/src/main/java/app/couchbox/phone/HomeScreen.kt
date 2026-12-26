@@ -419,6 +419,8 @@ val Game.cover: Int
         Game.WORD -> R.drawable.cover_word
         Game.TIC_TAC_TOE -> R.drawable.cover_ttt
         Game.DOTS -> R.drawable.cover_dots
+        Game.BOWLING -> R.drawable.cover_bowling
+        Game.CYBER_DRIFT -> R.drawable.cover_cyberdrift
     }
 
 @Composable

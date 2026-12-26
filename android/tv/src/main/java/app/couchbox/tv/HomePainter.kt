@@ -89,6 +89,8 @@ class HomePainter(context: Context) {
         Game.WORD -> R.drawable.cover_word
         Game.TIC_TAC_TOE -> R.drawable.cover_ttt
         Game.DOTS -> R.drawable.cover_dots
+        Game.BOWLING -> R.drawable.cover_bowling
+        Game.CYBER_DRIFT -> R.drawable.cover_cyberdrift
     }
 
     private fun load(id: Int): Bitmap = BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false })
