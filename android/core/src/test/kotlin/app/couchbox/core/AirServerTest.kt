@@ -18,6 +18,9 @@ class AirServerTest {
         override fun key(key: Int) { log.add("key $key") }
         override fun text(text: String) { log.add("text $text") }
         override fun voice(text: String) { log.add("voice $text") }
+        override fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
+            log.add("pad $buttons $hat $lx $ly $rx $ry")
+        }
     }
 
     private var now = 1_000L
@@ -88,6 +91,17 @@ class AirServerTest {
         send(Air.hello(1, 4321, 0))
         repeat(3) { send(Air.voice(2 + it, 600, "kids songs")) }
         assertEquals(listOf("voice kids songs"), sink.log)
+    }
+
+    @Test
+    fun padSnapshotAndTimeoutRelease() {
+        send(Air.hello(1, 4321, 0))
+        val btns = Air.BTN_CROSS or Air.BTN_R1
+        send(Air.pad(2, btns, 2, -100, 50, 0, 0))
+        assertEquals(listOf("pad $btns 2 -100 50 0 0"), sink.log)
+        now += Air.TIMEOUT_MS + 1
+        send(Air.discover(3)) // triggers expiry sweep
+        assertEquals(listOf("pad $btns 2 -100 50 0 0", "pad 0 -1 0 0 0 0"), sink.log)
     }
 
     @Test

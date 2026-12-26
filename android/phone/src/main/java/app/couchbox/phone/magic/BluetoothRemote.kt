@@ -25,6 +25,7 @@ object Hid {
     const val ID_MOUSE = 1
     const val ID_KEYBOARD = 2
     const val ID_CONSUMER = 3
+    const val ID_GAMEPAD = 4
 
     // Keyboard usages (HID usage page 0x07)
     const val KEY_ENTER = 0x28
@@ -63,12 +64,27 @@ object Hid {
         0x85, ID_CONSUMER,
         0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
         0xC0,
+        // Gamepad: 16 buttons (2 B), 8-way hat + 4-bit pad (1 B), X/Y/Z/Rz sticks -127..127 (4 B)
+        0x05, 0x01, 0x09, 0x05, 0xA1, 0x01,
+        0x85, ID_GAMEPAD,
+        // Buttons 1..16
+        0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x10, 0x81, 0x02,
+        // Hat switch (0..7 = N..NW, 0x0F = neutral null state)
+        0x05, 0x01, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x35, 0x00, 0x46, 0x3B, 0x01, 0x65, 0x14,
+        0x75, 0x04, 0x95, 0x01, 0x81, 0x42,
+        // 4-bit padding
+        0x65, 0x00, 0x75, 0x04, 0x95, 0x01, 0x81, 0x03,
+        // Left (X, Y) and Right (Z, Rz) analog axes (-127..127)
+        0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35,
+        0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02,
+        0xC0,
     ).map { it.toByte() }.toByteArray()
 
     fun reportSize(id: Int): Int = when (id) {
         ID_MOUSE -> 4
         ID_KEYBOARD -> 8
         ID_CONSUMER -> 2
+        ID_GAMEPAD -> 7
         else -> 0
     }
 }
@@ -271,6 +287,22 @@ class BluetoothRemote(context: Context) : RemoteLink {
     fun tapConsumer(usage: Int) {
         send(Hid.ID_CONSUMER, byteArrayOf((usage and 0xFF).toByte(), ((usage shr 8) and 0xFF).toByte()))
         send(Hid.ID_CONSUMER, ByteArray(2))
+    }
+
+    override fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
+        val h = if (hat in 0..7) hat else 0x0F
+        send(
+            Hid.ID_GAMEPAD,
+            byteArrayOf(
+                (buttons and 0xFF).toByte(),
+                ((buttons shr 8) and 0xFF).toByte(),
+                h.toByte(),
+                lx.coerceIn(-127, 127).toByte(),
+                ly.coerceIn(-127, 127).toByte(),
+                rx.coerceIn(-127, 127).toByte(),
+                ry.coerceIn(-127, 127).toByte(),
+            ),
+        )
     }
 
     // ------------------------------------------------------------ Bluetooth callbacks

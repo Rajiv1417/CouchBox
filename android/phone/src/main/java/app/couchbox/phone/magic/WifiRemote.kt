@@ -138,6 +138,26 @@ class WifiRemote(context: Context) : RemoteLink {
 
     override fun voice(s: String) = sendText(s, voice = true)
 
+    @Volatile private var lastPadBtns = 0
+    @Volatile private var lastPadHat = -1
+
+    override fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
+        if (!connected) return
+        val w = worker ?: return
+        val changed = buttons != lastPadBtns || hat != lastPadHat
+        lastPadBtns = buttons
+        lastPadHat = hat
+        val pkt = Air.pad(seq.incrementAndGet(), buttons, hat, lx, ly, rx, ry)
+        try {
+            w.execute { send(pkt) }
+            if (changed) {
+                w.schedule({ send(Air.pad(seq.incrementAndGet(), buttons, hat, lx, ly, rx, ry)) }, 18, TimeUnit.MILLISECONDS)
+            }
+        } catch (e: Exception) {
+            // stopping
+        }
+    }
+
     private fun sendText(s: String, voice: Boolean) {
         if (!connected || s.isEmpty()) return
         val id = event.incrementAndGet() and 0xFFFF

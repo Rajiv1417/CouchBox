@@ -12,11 +12,12 @@ interface AirSink {
     fun key(key: Int)
     fun text(text: String) {}
     fun voice(text: String) = text(text)
+    fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {}
 }
 
 /**
  * The TV end of the Wi-Fi Magic Remote: answers DISCOVER, checks the room code in HELLO, then
- * passes MOVE, SCROLL and KEY from accepted phones to [sink]. Phones say HELLO about once a
+ * passes MOVE, SCROLL, KEY and PAD from accepted phones to [sink]. Phones say HELLO about once a
  * second; one that goes quiet for [Air.TIMEOUT_MS] has to be accepted again.
  */
 class AirServer(
@@ -26,7 +27,7 @@ class AirServer(
     private val port: Int = Air.PORT,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
-    private class Phone(var lastSeenMs: Long, var lastEvent: Int = -1)
+    private class Phone(var lastSeenMs: Long, var lastEvent: Int = -1, var padActive: Boolean = false)
 
     private val phones = HashMap<SocketAddress, Phone>()
     private var seq = 0
@@ -88,7 +89,16 @@ class AirServer(
         val b = Air.reader(data, len)
         val type = data[1].toInt() and 0xFF
         val now = clock()
-        phones.entries.removeAll { now - it.value.lastSeenMs > Air.TIMEOUT_MS }
+        var releasedPad = false
+        val it = phones.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (now - e.value.lastSeenMs > Air.TIMEOUT_MS) {
+                if (e.value.padActive) releasedPad = true
+                it.remove()
+            }
+        }
+        if (releasedPad) sink.pad(0, -1, 0, 0, 0, 0)
 
         when (type) {
             Air.DISCOVER -> return Air.here(++seq, tvName)
@@ -97,7 +107,7 @@ class AirServer(
                 val code = b.getInt(8)
                 val time = b.getInt(12)
                 if (code != roomCode()) {
-                    phones.remove(from)
+                    phones.remove(from)?.let { if (it.padActive) sink.pad(0, -1, 0, 0, 0, 0) }
                     return Air.status(++seq, Air.RESULT_WRONG_CODE, time, tvName)
                 }
                 val p = phones[from]
@@ -126,6 +136,18 @@ class AirServer(
                 phone.lastEvent = event
                 lastInputMs = now
                 sink.key(b.get(8).toInt() and 0xFF)
+            }
+            Air.PAD -> {
+                if (len < Air.PAD_SIZE) return null
+                lastInputMs = now
+                val buttons = b.getShort(8).toInt() and 0xFFFF
+                val hat = b.get(10).toInt().coerceIn(-1, 7)
+                val lx = b.get(11).toInt().coerceIn(-127, 127)
+                val ly = b.get(12).toInt().coerceIn(-127, 127)
+                val rx = b.get(13).toInt().coerceIn(-127, 127)
+                val ry = b.get(14).toInt().coerceIn(-127, 127)
+                phone.padActive = buttons != 0 || hat != -1 || lx != 0 || ly != 0 || rx != 0 || ry != 0
+                sink.pad(buttons, hat, lx, ly, rx, ry)
             }
             Air.TEXT, Air.VOICE -> {
                 if (len < Air.TEXT_HEAD) return null

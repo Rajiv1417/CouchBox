@@ -54,4 +54,8 @@ class MagicHub(val bluetooth: BluetoothRemote, val wifi: WifiRemote) : RemoteLin
     override fun voice(s: String) {
         active?.voice(s)
     }
+
+    override fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
+        active?.pad(buttons, hat, lx, ly, rx, ry)
+    }
 }

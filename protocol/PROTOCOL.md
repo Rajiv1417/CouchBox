@@ -87,6 +87,7 @@ listens on **UDP port 47801** whether or not the CouchBox app is open. Same head
 | SCROLL   | 0x55 | phone -> TV | Swipe on the pad                       | steps i8 (positive = up, like a mouse wheel)  | 9 B  |
 | KEY      | 0x56 | phone -> TV | Button press, sent 3 times             | key u8, event u16 (same for the 3 copies)     | 11 B |
 | TEXT     | 0x57 | phone -> TV | "Type on TV", sent 3 times             | event u16, length u8, UTF-8 text (max 120 B)  | 11 B + text |
+| PAD      | 0x59 | phone -> TV | Gamepad snapshot (PS/PSP controller)   | buttons u16, hat i8 (-1 or 0..7), lx/ly/rx/ry 4 x i8 | 15 B |
 
 Keys: 1 click (at the cursor), 2 Back, 3 Home, 4-7 up/down/left/right, 8 OK, 9 volume up,
 10 volume down, 11 mute, 12 play/pause, 13 backspace, 14 enter.

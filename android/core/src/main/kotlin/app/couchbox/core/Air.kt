@@ -19,6 +19,7 @@ object Air {
     const val KEY = 0x56
     const val TEXT = 0x57
     const val VOICE = 0x58
+    const val PAD = 0x59
 
     const val DISCOVER_SIZE = 8
     const val HERE_SIZE = 24
@@ -30,6 +31,23 @@ object Air {
     /** TEXT is 11 bytes of header + fields, then up to [TEXT_MAX] bytes of UTF-8. */
     const val TEXT_HEAD = 11
     const val TEXT_MAX = 120
+    /** PAD snapshot: header (8) + buttons u16 + hat i8 + lx/ly/rx/ry 4 x i8. */
+    const val PAD_SIZE = 15
+
+    // PlayStation / PSP gamepad button bitmask (matches HID report button bits 0..12)
+    const val BTN_CROSS = 1 shl 0
+    const val BTN_CIRCLE = 1 shl 1
+    const val BTN_SQUARE = 1 shl 2
+    const val BTN_TRIANGLE = 1 shl 3
+    const val BTN_L1 = 1 shl 4
+    const val BTN_R1 = 1 shl 5
+    const val BTN_L2 = 1 shl 6
+    const val BTN_R2 = 1 shl 7
+    const val BTN_SELECT = 1 shl 8
+    const val BTN_START = 1 shl 9
+    const val BTN_HOME = 1 shl 10
+    const val BTN_L3 = 1 shl 11
+    const val BTN_R3 = 1 shl 12
 
     const val RESULT_OK = 0
     const val RESULT_WRONG_CODE = 1
@@ -97,6 +115,38 @@ object Air {
         b.put(key.toByte())
         b.putShort(event.toShort())
         return b.array()
+    }
+
+    /**
+     * Full gamepad state snapshot. [buttons] is a bitmask of `BTN_*`; [hat] is `-1` (neutral) or
+     * `0..7` clockwise starting at North (0=N, 1=NE, 2=E, ..., 7=NW); sticks are `-127..127`.
+     */
+    fun pad(seq: Int, buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int = 0, ry: Int = 0): ByteArray {
+        val b = Proto.packet(PAD, 0, seq, PAD_SIZE)
+        b.putShort((buttons and 0xFFFF).toShort())
+        b.put(hat.coerceIn(-1, 7).toByte())
+        b.put(lx.coerceIn(-127, 127).toByte())
+        b.put(ly.coerceIn(-127, 127).toByte())
+        b.put(rx.coerceIn(-127, 127).toByte())
+        b.put(ry.coerceIn(-127, 127).toByte())
+        return b.array()
+    }
+
+    /** Turns a 4-bit D-pad mask (up=1, right=2, down=4, left=8) into a hat value (-1 or 0..7). */
+    fun hatFromDpad(up: Boolean, right: Boolean, down: Boolean, left: Boolean): Int {
+        val y = (if (down) 1 else 0) - (if (up) 1 else 0)
+        val x = (if (right) 1 else 0) - (if (left) 1 else 0)
+        return when {
+            x == 0 && y == -1 -> 0
+            x == 1 && y == -1 -> 1
+            x == 1 && y == 0 -> 2
+            x == 1 && y == 1 -> 3
+            x == 0 && y == 1 -> 4
+            x == -1 && y == 1 -> 5
+            x == -1 && y == 0 -> 6
+            x == -1 && y == -1 -> 7
+            else -> -1
+        }
     }
 
     /** Text to type into the TV's focused text box; sent 3 times with one [event], like KEY. */

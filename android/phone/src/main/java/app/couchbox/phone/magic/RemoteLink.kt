@@ -37,4 +37,7 @@ interface RemoteLink {
 
     /** Spoken words: typed into the TV's text box, or used to search there (Wi-Fi only). */
     fun voice(s: String) {}
+
+    /** Full PlayStation / PSP gamepad state snapshot (buttons bitmask, hat -1..7, sticks -127..127). */
+    fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int = 0, ry: Int = 0) {}
 }

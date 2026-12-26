@@ -59,7 +59,10 @@ class KeyService : InputMethodService() {
         instance = this
     }
 
+    private val heldKeys = HashMap<Int, Long>()
+
     override fun onDestroy() {
+        releaseAllGamepadKeys()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -90,6 +93,38 @@ class KeyService : InputMethodService() {
         val down = KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
         val up = KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
         return ic.sendKeyEvent(down) && ic.sendKeyEvent(up)
+    }
+
+    /** Sends a holdable ACTION_DOWN or ACTION_UP gamepad/D-pad key event for PSP/emulator games. */
+    fun gamepadKey(code: Int, down: Boolean): Boolean {
+        val ic = currentInputConnection ?: run {
+            if (!down) heldKeys.remove(code)
+            return false
+        }
+        val t = SystemClock.uptimeMillis()
+        val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+        val src = if (isDpad) InputDevice.SOURCE_DPAD or InputDevice.SOURCE_GAMEPAD else InputDevice.SOURCE_GAMEPAD
+        return if (down) {
+            if (heldKeys.containsKey(code)) return true
+            heldKeys[code] = t
+            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, src))
+        } else {
+            val downTime = heldKeys.remove(code) ?: t
+            ic.sendKeyEvent(KeyEvent(downTime, t, KeyEvent.ACTION_UP, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, src))
+        }
+    }
+
+    fun releaseAllGamepadKeys() {
+        val ic = currentInputConnection
+        val t = SystemClock.uptimeMillis()
+        val snapshot = heldKeys.entries.toList()
+        heldKeys.clear()
+        if (ic != null) {
+            for ((code, downTime) in snapshot) {
+                ic.sendKeyEvent(KeyEvent(downTime, t, KeyEvent.ACTION_UP, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_GAMEPAD))
+            }
+        }
     }
 
     /** Types [text] into the focused text box. */

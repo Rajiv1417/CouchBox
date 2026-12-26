@@ -298,7 +298,7 @@ private val G_DIM = Color(0xFF5F6170)
 private val G_OK = Color(0xFF1B1C24)
 private val G_DARK = Color(0xFF14151C)      // the round mic key
 
-private enum class Glyph { POINTER, MIC, CLOSE, MORE, POWER, KEYBOARD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
+private enum class Glyph { POINTER, MIC, CLOSE, MORE, POWER, KEYBOARD, GAMEPAD, BACK, HOME, PLAY_PAUSE, MUTE, VOL_DOWN, VOL_UP, CHEVRON }
 
 /** Simple line icons, drawn so the app needs no icon library. */
 @Composable
@@ -374,6 +374,13 @@ private fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, rotation: Float = 0f
             Glyph.CHEVRON -> rotate(rotation, pivot = center) {
                 drawPath(Path().apply { moveTo(0.25f * w, 0.62f * w); lineTo(0.5f * w, 0.37f * w); lineTo(0.75f * w, 0.62f * w) }, color, style = st)
             }
+            Glyph.GAMEPAD -> {
+                drawRoundRect(color, p(0.08f, 0.28f), androidx.compose.ui.geometry.Size(w * 0.84f, w * 0.46f), androidx.compose.ui.geometry.CornerRadius(w * 0.22f), style = Stroke(w * 0.08f))
+                drawLine(color, p(0.24f, 0.51f), p(0.40f, 0.51f), w * 0.08f, StrokeCap.Round)
+                drawLine(color, p(0.32f, 0.43f), p(0.32f, 0.59f), w * 0.08f, StrokeCap.Round)
+                drawCircle(color, w * 0.055f, p(0.68f, 0.45f))
+                drawCircle(color, w * 0.055f, p(0.76f, 0.56f))
+            }
         }
     }
 }
@@ -402,8 +409,18 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad2", true)) }
     var menuOpen by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
+    var psPadOpen by remember { mutableStateOf(false) }
     if (typing) {
         LiveTyping(hub, name = if (hub.mode == MagicHub.Mode.WIFI) hub.wifi.tvName ?: "TV" else hub.bluetooth.connectedName ?: "TV") { typing = false }
+        return
+    }
+    if (psPadOpen) {
+        DisposableEffect(Unit) {
+            val was = pointer.enabled
+            pointer.enabled = false
+            onDispose { pointer.enabled = was }
+        }
+        PsControllerScreen(hub) { psPadOpen = false }
         return
     }
 
@@ -417,7 +434,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(G_BG).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        // Top bar: X, TV name, keyboard, menu.
+        // Top bar: X, TV name, PSP gamepad, keyboard, menu.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                 GlyphIcon(Glyph.CLOSE, G_LIGHT, 22.dp)
@@ -426,6 +443,9 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = G_LIGHT, fontSize = 20.sp, maxLines = 1)
                 Text(via, color = G_DIM, fontSize = 12.sp)
+            }
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable { buzz(); psPadOpen = true }, contentAlignment = Alignment.Center) {
+                GlyphIcon(Glyph.GAMEPAD, G_LIGHT, 28.dp)
             }
             if (hub.mode == MagicHub.Mode.WIFI) {
                 Box(Modifier.size(44.dp).clip(CircleShape).clickable { typing = !typing }, contentAlignment = Alignment.Center) {
@@ -440,6 +460,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
                     GlyphIcon(Glyph.MORE, G_LIGHT, 24.dp)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("PlayStation / PSP controller") }, onClick = { psPadOpen = true; menuOpen = false })
                     DropdownMenuItem(text = { Text("Play / pause") }, onClick = { hub.key(RemoteKey.PLAY_PAUSE); menuOpen = false })
                     DropdownMenuItem(
                         text = { Text(if (dpad) "Use touchpad" else "Use D-pad") },
