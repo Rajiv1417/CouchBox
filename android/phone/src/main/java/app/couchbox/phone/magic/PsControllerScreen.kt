@@ -90,6 +90,11 @@ fun PsControllerScreen(hub: MagicHub, onClose: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("couchbox", Context.MODE_PRIVATE) }
     var psDualMode by remember { mutableStateOf(prefs.getBoolean("pad_dual_ps", false)) }
     var hapticsOn by remember { mutableStateOf(prefs.getBoolean("pad_haptics", true)) }
+    var btHidMode by remember {
+        mutableStateOf(prefs.getBoolean("pad_bt_hid", false)).also {
+            hub.bluetooth.gamepadHidMode = it.value
+        }
+    }
 
     BackHandler(onBack = onClose)
 
@@ -222,6 +227,19 @@ fun PsControllerScreen(hub: MagicHub, onClose: () -> Unit) {
                             prefs.edit().putBoolean("pad_dual_ps", psDualMode).apply()
                         },
                     )
+                    if (hub.mode == MagicHub.Mode.BLUETOOTH) {
+                        MiniPill(
+                            label = if (btHidMode) "HID" else "KB",
+                            active = btHidMode,
+                            onClick = {
+                                buzz()
+                                hub.pad(0, -1, 0, 0, 0, 0)
+                                btHidMode = !btHidMode
+                                hub.bluetooth.gamepadHidMode = btHidMode
+                                prefs.edit().putBoolean("pad_bt_hid", btHidMode).apply()
+                            },
+                        )
+                    }
                     MiniPill(
                         label = if (hapticsOn) "VIB" else "OFF",
                         active = hapticsOn,
@@ -339,9 +357,12 @@ fun PsControllerScreen(hub: MagicHub, onClose: () -> Unit) {
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        if (hub.mode == MagicHub.Mode.BLUETOOTH) "Native HID Gamepad" else "Wi-Fi Pad (PPSSPP)",
-                        color = PS_MUT.copy(alpha = 0.7f),
-                        fontSize = 10.sp,
+                        when {
+                            hub.mode == MagicHub.Mode.BLUETOOTH && btHidMode -> "HID Gamepad (re-pair once)"
+                            else -> "Arrows/IJKL · Z X A S · Q W"
+                        },
+                        color = PS_MUT.copy(alpha = 0.78f),
+                        fontSize = 9.5.sp,
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(12.dp))

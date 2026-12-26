@@ -221,27 +221,30 @@ class CursorService : AccessibilityService(), AirSink {
 
     private var prevPadButtons = 0
     private var prevPadDpad = 0
+    private var prevPadStickL = 0
+    private var prevPadStickR = 0
 
     override fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
-        main.post { onPad(buttons, hat, lx, ly) }
+        main.post { onPad(buttons, hat, lx, ly, rx, ry) }
     }
 
-    private fun onPad(buttons: Int, hat: Int, lx: Int, ly: Int) {
+    private fun onPad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
         val ks = KeyService.instance
-        // Map PS/PSP button bits -> standard Android Gamepad keycodes (works natively in PPSSPP / RetroArch)
+        // Map PS/PSP buttons -> standard keyboard keys (matches PPSSPP defaults and passes through
+        // Android's InputConnection reliably — unlike virtual KEYCODE_BUTTON_* events).
         val pairs = arrayOf(
-            Air.BTN_CROSS to KeyEvent.KEYCODE_BUTTON_A,
-            Air.BTN_CIRCLE to KeyEvent.KEYCODE_BUTTON_B,
-            Air.BTN_SQUARE to KeyEvent.KEYCODE_BUTTON_X,
-            Air.BTN_TRIANGLE to KeyEvent.KEYCODE_BUTTON_Y,
-            Air.BTN_L1 to KeyEvent.KEYCODE_BUTTON_L1,
-            Air.BTN_R1 to KeyEvent.KEYCODE_BUTTON_R1,
-            Air.BTN_L2 to KeyEvent.KEYCODE_BUTTON_L2,
-            Air.BTN_R2 to KeyEvent.KEYCODE_BUTTON_R2,
-            Air.BTN_SELECT to KeyEvent.KEYCODE_BUTTON_SELECT,
-            Air.BTN_START to KeyEvent.KEYCODE_BUTTON_START,
-            Air.BTN_L3 to KeyEvent.KEYCODE_BUTTON_THUMBL,
-            Air.BTN_R3 to KeyEvent.KEYCODE_BUTTON_THUMBR,
+            Air.BTN_CROSS to KeyEvent.KEYCODE_Z,
+            Air.BTN_CIRCLE to KeyEvent.KEYCODE_X,
+            Air.BTN_SQUARE to KeyEvent.KEYCODE_A,
+            Air.BTN_TRIANGLE to KeyEvent.KEYCODE_S,
+            Air.BTN_L1 to KeyEvent.KEYCODE_Q,
+            Air.BTN_R1 to KeyEvent.KEYCODE_W,
+            Air.BTN_L2 to KeyEvent.KEYCODE_1,
+            Air.BTN_R2 to KeyEvent.KEYCODE_2,
+            Air.BTN_SELECT to KeyEvent.KEYCODE_SPACE,
+            Air.BTN_START to KeyEvent.KEYCODE_ENTER,
+            Air.BTN_L3 to KeyEvent.KEYCODE_E,
+            Air.BTN_R3 to KeyEvent.KEYCODE_R,
         )
         val changed = buttons xor prevPadButtons
         for ((bit, code) in pairs) {
@@ -254,28 +257,50 @@ class CursorService : AccessibilityService(), AirSink {
         }
         prevPadButtons = buttons
 
-        // Combine 8-way Hat Switch + Left Analog Stick threshold into 4-bit D-pad mask
-        var dpad = 0
-        when (hat) {
-            0 -> dpad = 1
-            1 -> dpad = 1 or 2
-            2 -> dpad = 2
-            3 -> dpad = 2 or 4
-            4 -> dpad = 4
-            5 -> dpad = 4 or 8
-            6 -> dpad = 8
-            7 -> dpad = 8 or 1
+        // 8-way D-Pad -> Arrow keys (matches PPSSPP default D-Pad)
+        val dpad = when (hat) {
+            0 -> 1
+            1 -> 1 or 2
+            2 -> 2
+            3 -> 2 or 4
+            4 -> 4
+            5 -> 4 or 8
+            6 -> 8
+            7 -> 8 or 1
+            else -> 0
         }
-        if (ly < -52) dpad = dpad or 1
-        if (lx > 52) dpad = dpad or 2
-        if (ly > 52) dpad = dpad or 4
-        if (lx < -52) dpad = dpad or 8
         val dChanged = dpad xor prevPadDpad
         if ((dChanged and 1) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_DPAD_UP, (dpad and 1) != 0)
         if ((dChanged and 2) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_DPAD_RIGHT, (dpad and 2) != 0)
         if ((dChanged and 4) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_DPAD_DOWN, (dpad and 4) != 0)
         if ((dChanged and 8) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_DPAD_LEFT, (dpad and 8) != 0)
         prevPadDpad = dpad
+
+        // Left Analog Stick -> I/K/J/L (distinct keys so PPSSPP maps Analog separately from D-Pad)
+        var sL = 0
+        if (ly < -46) sL = sL or 1
+        if (lx > 46) sL = sL or 2
+        if (ly > 46) sL = sL or 4
+        if (lx < -46) sL = sL or 8
+        val lChanged = sL xor prevPadStickL
+        if ((lChanged and 1) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_I, (sL and 1) != 0)
+        if ((lChanged and 2) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_L, (sL and 2) != 0)
+        if ((lChanged and 4) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_K, (sL and 4) != 0)
+        if ((lChanged and 8) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_J, (sL and 8) != 0)
+        prevPadStickL = sL
+
+        // Right Analog Stick (PS dual mode) -> Num 8/6/2/4 (distinct keys)
+        var sR = 0
+        if (ry < -46) sR = sR or 1
+        if (rx > 46) sR = sR or 2
+        if (ry > 46) sR = sR or 4
+        if (rx < -46) sR = sR or 8
+        val rChanged = sR xor prevPadStickR
+        if ((rChanged and 1) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_NUMPAD_8, (sR and 1) != 0)
+        if ((rChanged and 2) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_NUMPAD_6, (sR and 2) != 0)
+        if ((rChanged and 4) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_NUMPAD_2, (sR and 4) != 0)
+        if ((rChanged and 8) != 0) ks?.gamepadKey(KeyEvent.KEYCODE_NUMPAD_4, (sR and 8) != 0)
+        prevPadStickR = sR
     }
 
     // ------------------------------------------------------------ pointer

@@ -289,20 +289,79 @@ class BluetoothRemote(context: Context) : RemoteLink {
         send(Hid.ID_CONSUMER, ByteArray(2))
     }
 
+    /** False (default): send 6-key simultaneous HID keyboard keys (no re-pairing needed, matches PPSSPP). True: send ID_GAMEPAD report. */
+    @Volatile var gamepadHidMode = false
+    private var prevBtKb = ByteArray(8)
+    private var prevBtHome = false
+
     override fun pad(buttons: Int, hat: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
-        val h = if (hat in 0..7) hat else 0x0F
-        send(
-            Hid.ID_GAMEPAD,
-            byteArrayOf(
-                (buttons and 0xFF).toByte(),
-                ((buttons shr 8) and 0xFF).toByte(),
-                h.toByte(),
-                lx.coerceIn(-127, 127).toByte(),
-                ly.coerceIn(-127, 127).toByte(),
-                rx.coerceIn(-127, 127).toByte(),
-                ry.coerceIn(-127, 127).toByte(),
-            ),
-        )
+        if (gamepadHidMode) {
+            val h = if (hat in 0..7) hat else 0x0F
+            send(
+                Hid.ID_GAMEPAD,
+                byteArrayOf(
+                    (buttons and 0xFF).toByte(),
+                    ((buttons shr 8) and 0xFF).toByte(),
+                    h.toByte(),
+                    lx.coerceIn(-127, 127).toByte(),
+                    ly.coerceIn(-127, 127).toByte(),
+                    rx.coerceIn(-127, 127).toByte(),
+                    ry.coerceIn(-127, 127).toByte(),
+                ),
+            )
+            return
+        }
+
+        // Home edge trigger (Consumer control report)
+        val homeNow = (buttons and app.couchbox.core.Air.BTN_HOME) != 0
+        if (homeNow && !prevBtHome) tapConsumer(Hid.CC_HOME)
+        prevBtHome = homeNow
+
+        // Pack up to 6 simultaneous pressed keys into the existing HID Keyboard report (6KRO)
+        val report = ByteArray(8)
+        var slot = 2
+        fun put(usage: Int) {
+            if (slot < 8) report[slot++] = usage.toByte()
+        }
+        val b = buttons
+        if ((b and app.couchbox.core.Air.BTN_CROSS) != 0) put(0x1D)     // Z
+        if ((b and app.couchbox.core.Air.BTN_CIRCLE) != 0) put(0x1B)    // X
+        if ((b and app.couchbox.core.Air.BTN_SQUARE) != 0) put(0x04)    // A
+        if ((b and app.couchbox.core.Air.BTN_TRIANGLE) != 0) put(0x16)  // S
+        if ((b and app.couchbox.core.Air.BTN_L1) != 0) put(0x14)        // Q
+        if ((b and app.couchbox.core.Air.BTN_R1) != 0) put(0x1A)        // W
+        if ((b and app.couchbox.core.Air.BTN_L2) != 0) put(0x1E)        // 1
+        if ((b and app.couchbox.core.Air.BTN_R2) != 0) put(0x1F)        // 2
+        if ((b and app.couchbox.core.Air.BTN_SELECT) != 0) put(0x2C)    // Space
+        if ((b and app.couchbox.core.Air.BTN_START) != 0) put(0x28)     // Enter
+        if ((b and app.couchbox.core.Air.BTN_L3) != 0) put(0x08)        // E
+        if ((b and app.couchbox.core.Air.BTN_R3) != 0) put(0x15)        // R
+        // D-Pad -> Arrow keys
+        when (hat) {
+            0 -> put(Hid.KEY_UP)
+            1 -> { put(Hid.KEY_UP); put(Hid.KEY_RIGHT) }
+            2 -> put(Hid.KEY_RIGHT)
+            3 -> { put(Hid.KEY_DOWN); put(Hid.KEY_RIGHT) }
+            4 -> put(Hid.KEY_DOWN)
+            5 -> { put(Hid.KEY_DOWN); put(Hid.KEY_LEFT) }
+            6 -> put(Hid.KEY_LEFT)
+            7 -> { put(Hid.KEY_UP); put(Hid.KEY_LEFT) }
+        }
+        // Left Analog Stick -> I/K/J/L
+        if (ly < -46) put(0x0C) // I
+        if (ly > 46) put(0x0E)  // K
+        if (lx < -46) put(0x0D) // J
+        if (lx > 46) put(0x0F)  // L
+        // Right Analog Stick -> Num 8/2/4/6
+        if (ry < -46) put(0x60) // Num 8
+        if (ry > 46) put(0x5A)  // Num 2
+        if (rx < -46) put(0x5C) // Num 4
+        if (rx > 46) put(0x5E)  // Num 6
+
+        if (!report.contentEquals(prevBtKb)) {
+            prevBtKb = report.copyOf()
+            send(Hid.ID_KEYBOARD, report)
+        }
     }
 
     // ------------------------------------------------------------ Bluetooth callbacks

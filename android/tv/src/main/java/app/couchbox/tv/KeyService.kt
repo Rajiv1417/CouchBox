@@ -95,16 +95,18 @@ class KeyService : InputMethodService() {
         return ic.sendKeyEvent(down) && ic.sendKeyEvent(up)
     }
 
-    /** Sends a holdable ACTION_DOWN or ACTION_UP gamepad/D-pad key event for PSP/emulator games. */
+    /**
+     * Sends a holdable ACTION_DOWN or ACTION_UP key event using SOURCE_KEYBOARD (the exact same
+     * source Magic Remote uses — Android InputConnection and PPSSPP reliably accept it, unlike
+     * virtual SOURCE_GAMEPAD events which many TV apps silently ignore).
+     */
     fun gamepadKey(code: Int, down: Boolean): Boolean {
         val ic = currentInputConnection ?: run {
             if (!down) heldKeys.remove(code)
             return false
         }
         val t = SystemClock.uptimeMillis()
-        val isDpad = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
-            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
-        val src = if (isDpad) InputDevice.SOURCE_DPAD or InputDevice.SOURCE_GAMEPAD else InputDevice.SOURCE_GAMEPAD
+        val src = InputDevice.SOURCE_KEYBOARD
         return if (down) {
             if (heldKeys.containsKey(code)) return true
             heldKeys[code] = t
@@ -122,7 +124,7 @@ class KeyService : InputMethodService() {
         heldKeys.clear()
         if (ic != null) {
             for ((code, downTime) in snapshot) {
-                ic.sendKeyEvent(KeyEvent(downTime, t, KeyEvent.ACTION_UP, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_GAMEPAD))
+                ic.sendKeyEvent(KeyEvent(downTime, t, KeyEvent.ACTION_UP, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD))
             }
         }
     }
