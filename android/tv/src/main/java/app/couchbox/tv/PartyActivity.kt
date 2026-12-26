@@ -83,7 +83,8 @@ class PartyActivity : Activity() {
             return
         }
         web = w
-        w.setBackgroundColor(Color.TRANSPARENT)
+        w.setBackgroundColor(if (game == Game.BOWLING || game == Game.CYBER_DRIFT) Color.parseColor("#070516") else Color.TRANSPARENT)
+        w.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         w.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
