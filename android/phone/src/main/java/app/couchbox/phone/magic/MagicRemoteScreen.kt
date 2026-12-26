@@ -99,6 +99,7 @@ fun MagicRemoteScreen(
     onClose: () -> Unit,
     onAllowBluetooth: () -> Unit,
     onMakeVisible: () -> Unit,
+    onOpenPsPad: () -> Unit = {},
 ) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
@@ -118,7 +119,7 @@ fun MagicRemoteScreen(
     }
 
     if (linked) {
-        Controls(hub, pointer, onClose)
+        Controls(hub, pointer, onClose, onOpenPsPad)
         return
     }
     Column(modifier = Modifier.fillMaxSize().background(BG).padding(16.dp)) {
@@ -399,7 +400,7 @@ private fun GKey(size: Dp, background: Color = G_KEY, onTap: () -> Unit, content
  * point it at the TV to move the arrow.
  */
 @Composable
-private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
+private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit, onOpenPsPad: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("couchbox", Context.MODE_PRIVATE) }
     val view = LocalView.current
@@ -409,18 +410,8 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
     var dpad by remember { mutableStateOf(prefs.getBoolean("remote_dpad2", true)) }
     var menuOpen by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
-    var psPadOpen by remember { mutableStateOf(false) }
     if (typing) {
         LiveTyping(hub, name = if (hub.mode == MagicHub.Mode.WIFI) hub.wifi.tvName ?: "TV" else hub.bluetooth.connectedName ?: "TV") { typing = false }
-        return
-    }
-    if (psPadOpen) {
-        DisposableEffect(Unit) {
-            val was = pointer.enabled
-            pointer.enabled = false
-            onDispose { pointer.enabled = was }
-        }
-        PsControllerScreen(hub) { psPadOpen = false }
         return
     }
 
@@ -444,7 +435,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
                 Text(name, color = G_LIGHT, fontSize = 20.sp, maxLines = 1)
                 Text(via, color = G_DIM, fontSize = 12.sp)
             }
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable { buzz(); psPadOpen = true }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable { buzz(); onOpenPsPad() }, contentAlignment = Alignment.Center) {
                 GlyphIcon(Glyph.GAMEPAD, G_LIGHT, 28.dp)
             }
             if (hub.mode == MagicHub.Mode.WIFI) {
@@ -460,7 +451,7 @@ private fun Controls(hub: MagicHub, pointer: AirPointer, onClose: () -> Unit) {
                     GlyphIcon(Glyph.MORE, G_LIGHT, 24.dp)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("PlayStation / PSP controller") }, onClick = { psPadOpen = true; menuOpen = false })
+                    DropdownMenuItem(text = { Text("PlayStation / PSP controller") }, onClick = { onOpenPsPad(); menuOpen = false })
                     DropdownMenuItem(text = { Text("Play / pause") }, onClick = { hub.key(RemoteKey.PLAY_PAUSE); menuOpen = false })
                     DropdownMenuItem(
                         text = { Text(if (dpad) "Use touchpad" else "Use D-pad") },

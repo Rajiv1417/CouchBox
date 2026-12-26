@@ -93,18 +93,15 @@ fun PsControllerScreen(hub: MagicHub, onClose: () -> Unit) {
 
     BackHandler(onBack = onClose)
 
-    // Switch to landscape immersive mode while controller is open; restore portrait & release keys on exit.
+    // Hide system bars & extend into camera cutout while open (MainActivity owns orientation).
     DisposableEffect(Unit) {
         val activity = context as? Activity
-        val oldOrient = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setImmersive(activity, true)
         onDispose {
             hub.pad(0, -1, 0, 0, 0, 0)
             setImmersive(activity, false)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            activity?.requestedOrientation = oldOrient
         }
     }
 
@@ -158,7 +155,15 @@ fun PsControllerScreen(hub: MagicHub, onClose: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(PS_BG_TOP, PS_BG_BOT)))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        ev.changes.forEach { if (!it.isConsumed) it.consume() }
+                    }
+                }
+            }
+            .padding(horizontal = 24.dp, vertical = 10.dp),
     ) {
         Column(Modifier.fillMaxSize()) {
             // ---------- TOP SHOULDER TRIGGERS + STATUS STRIP ----------

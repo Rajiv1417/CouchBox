@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     // Magic Remote (Wi-Fi or Bluetooth air mouse), created when first opened.
     private val magicOpen = mutableStateOf(false)
+    private val psPadOpen = mutableStateOf(false)
     /** The remote gave way to a game and returns when that ends. */
     private val backToMagic = mutableStateOf(false)
     private var bluetoothRemote: BluetoothRemote? = null
@@ -136,7 +137,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(client.gamesOpened) {
-                    if (client.gamesOpened > 0 && magicOpen.value) {
+                    if (client.gamesOpened > 0 && magicOpen.value && !psPadOpen.value) {
                         magicOpen.value = false
                         backToMagic.value = true
                     }
@@ -148,10 +149,12 @@ class MainActivity : ComponentActivity() {
                         openMagicRemote()
                     }
                 }
+                val padShowing = psPadOpen.value && magicOpen.value && hub != null && pointer != null
                 val remoteLinked = magicOpen.value && hub != null && hub.mode != MagicHub.Mode.NONE
                 // Portrait everywhere except while playing a game that wants the phone sideways
-                // (Marble Maze, Gubbare).
+                // (PS/PSP Controller, Marble Maze, Gubbare).
                 val wantOrientation = when {
+                    padShowing -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     magicOpen.value -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     client.state == LinkState.CONNECTED && (client.screenId == Proto.SCREEN_MAZE || client.screenId == Proto.SCREEN_BALLOONS) ->
                         ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -159,32 +162,45 @@ class MainActivity : ComponentActivity() {
                 }
                 SideEffect {
                     if (requestedOrientation != wantOrientation) requestedOrientation = wantOrientation
-                    // Every screen is light, so the bar icons are dark.
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        val targetMode = if (padShowing) {
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        } else {
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                        }
+                        if (window.attributes.layoutInDisplayCutoutMode != targetMode) {
+                            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = targetMode }
+                        }
+                    }
                     WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = true
-                        isAppearanceLightNavigationBars = true
+                        isAppearanceLightStatusBars = !padShowing
+                        isAppearanceLightNavigationBars = !padShowing
                     }
                 }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = if (remoteLinked) Color.White else Look.top,
+                    color = if (padShowing) Color(0xFF0C0E16) else if (remoteLinked) Color.White else Look.top,
                 ) {
-                  // Keep everything clear of the status bar, the navigation bar and any notch.
-                  Box(
-                      Modifier
-                          .fillMaxSize()
-                          .then(if (remoteLinked) Modifier else Modifier.background(Look.page))
-                          .windowInsetsPadding(WindowInsets.safeDrawing),
-                  ) {
-                    if (magicOpen.value && hub != null && pointer != null) {
-                        MagicRemoteScreen(
-                            hub = hub,
-                            pointer = pointer,
-                            onClose = { magicOpen.value = false },
-                            onAllowBluetooth = { askBluetoothPermission() },
-                            onMakeVisible = { makeVisible() },
-                        )
-                    } else {
+                  Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .then(if (remoteLinked) Modifier else Modifier.background(Look.page))
+                            .windowInsetsPadding(WindowInsets.safeDrawing),
+                    ) {
+                      if (magicOpen.value && hub != null && pointer != null) {
+                          MagicRemoteScreen(
+                              hub = hub,
+                              pointer = pointer,
+                              onClose = {
+                                  psPadOpen.value = false
+                                  magicOpen.value = false
+                              },
+                              onAllowBluetooth = { askBluetoothPermission() },
+                              onMakeVisible = { makeVisible() },
+                              onOpenPsPad = { psPadOpen.value = true },
+                          )
+                      } else {
                         val on = client.state == LinkState.CONNECTED
                         val room = client.partyCode
                         when {
@@ -220,6 +236,15 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
+                    }
+                    }
+                    if (padShowing && hub != null && pointer != null) {
+                        androidx.compose.runtime.DisposableEffect(Unit) {
+                            val was = pointer.enabled
+                            pointer.enabled = false
+                            onDispose { pointer.enabled = was }
+                        }
+                        app.couchbox.phone.magic.PsControllerScreen(hub) { psPadOpen.value = false }
                     }
                   }
                 }
