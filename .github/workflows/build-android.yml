@@ -54,12 +54,14 @@ jobs:
           name: couchbox-phone-debug
           path: android/phone/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:
           name: couchbox-tv-debug
           path: android/tv/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 7
 
       - name: Smoke test, fake phone against the TV server
         run: |
